@@ -3,7 +3,7 @@
 // tolerance and the exaggeration can change without going back to the server.
 
 import {
-  AmbientLight, BufferAttribute, Color, DirectionalLight, DoubleSide, HemisphereLight, Mesh,
+  AmbientLight, BufferAttribute, Color, DirectionalLight, DoubleSide, HemisphereLight, Matrix4, Mesh,
   MeshStandardMaterial, PerspectiveCamera, Points, PointsMaterial, Raycaster, Scene, Sphere,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, OrbitControls, PLYLoader,
 } from './vendor/three.bundle.js';
@@ -104,17 +104,38 @@ export class DeviationViewer {
     this.setLayer(this.layer);
   }
 
-  /** Which surface to show: 'cad', 'scan' or 'both'. */
+  /**
+   * Load the photorealistic view. `transform` is a row-major 4x4 matrix that takes
+   * the splats to CAD coordinates.
+   */
+  async loadPhoto(url, transform) {
+    // Large, and rarely needed: fetched on first use.
+    const { SparkRenderer, SplatMesh } = await import('./vendor/spark.bundle.js');
+    if (this.stopped || this.photo) return;
+    const photo = new SplatMesh({ url });
+    this.photo = photo;
+    photo.matrixAutoUpdate = false;
+    photo.matrix.copy(new Matrix4().set(...transform.flat()));
+    photo.matrix.decompose(photo.position, photo.quaternion, photo.scale);
+    this.scene.add(new SparkRenderer({ renderer: this.renderer, onDirty: () => this.#draw() }), photo);
+    await photo.initialized;
+    this.setLayer(this.layer);
+  }
+
+  /** What to show: 'cad', 'scan', 'both', or 'photo' after loadPhoto(). */
   setLayer(layer) {
     this.layer = layer;
+    if (this.photo) this.photo.visible = layer === 'photo';
     if (this.surface) {
-      this.surface.visible = layer !== 'scan' || !this.cloud;
+      this.surface.visible = layer === 'cad' || layer === 'both' || (layer === 'scan' && !this.cloud);
       this.surface.material.transparent = layer === 'both';
       this.surface.material.opacity = layer === 'both' ? 0.25 : 1;
       this.surface.material.depthWrite = layer !== 'both';
       this.surface.material.needsUpdate = true;
     }
-    if (this.cloud) this.cloud.visible = layer !== 'cad' || !this.surface;
+    if (this.cloud) {
+      this.cloud.visible = layer === 'scan' || layer === 'both' || (layer === 'cad' && !this.surface);
+    }
     this.#draw();
   }
 
@@ -173,6 +194,7 @@ export class DeviationViewer {
 
   dispose() {
     this.stopped = true;
+    this.photo?.dispose();
     this.observer.disconnect();
     this.controls.dispose();
     this.#clear();
@@ -230,8 +252,8 @@ export class DeviationViewer {
   }
 
   #probe(event) {
-    const target = this.surface?.visible && this.layer === 'cad' ? this.surface : this.cloud;
-    if (!target || event.buttons) return this.onProbe(null);
+    const target = this.layer === 'cad' ? this.surface ?? this.cloud : this.cloud;
+    if (!target?.visible || event.buttons) return this.onProbe(null);
     const box = this.renderer.domElement.getBoundingClientRect();
     const cursor = new Vector2(
       ((event.clientX - box.left) / box.width) * 2 - 1,

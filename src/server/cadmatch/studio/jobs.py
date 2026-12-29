@@ -2,6 +2,7 @@
 
 import logging
 import queue
+import shutil
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -9,7 +10,13 @@ from pathlib import Path
 from cadmatch import artifacts, pipeline
 from cadmatch.config import InspectionConfig
 from cadmatch.errors import InspectionError
-from cadmatch.photos.reconstruct import PHOTO_SUFFIXES, VIDEO_SUFFIXES, reconstruct
+from cadmatch.photos import neural
+from cadmatch.photos.reconstruct import (
+    PHOTO_SUFFIXES,
+    VIDEO_SUFFIXES,
+    Reconstruction,
+    reconstruct,
+)
 from cadmatch.studio.store import Store
 
 logger = logging.getLogger(__name__)
@@ -57,9 +64,11 @@ class JobRunner:
         try:
             config = InspectionConfig.from_mapping(inspection.settings)
             files = [folder / "input" / name for name in inspection.inputs]
+            photos: Reconstruction | None = None
             if _are_photos(files):
                 # Reconstruction takes most of the time: give it most of the bar.
-                scan = reconstruct(files, folder, lambda p, s: progress(round(p * 0.7), s)).model
+                photos = reconstruct(files, folder, lambda p, s: progress(round(p * 0.7), s))
+                scan = photos.model
                 config = replace(config, scan_units="mm")
                 offset, share = 70, 0.3
             else:
@@ -73,6 +82,8 @@ class JobRunner:
             store.update(
                 inspection_id, status="done", progress=100, stage="", verdict=result.verdict
             )
+            if photos is not None:
+                self._finish_photos(inspection_id, photos, folder)
         except InspectionError as error:
             store.update(inspection_id, status="error", stage="", error=error.message)
         except Exception:
@@ -81,6 +92,19 @@ class JobRunner:
                 inspection_id, status="error", stage="",
                 error="Something went wrong inside the program. The terminal shows the details.",
             )  # fmt: skip
+
+    def _finish_photos(self, inspection_id: str, photos: Reconstruction, folder: Path) -> None:
+        """The verdict is already out: whatever fails here must not touch it."""
+        try:
+            if neural.is_available():
+                self._store.update(inspection_id, stage="Building the photorealistic view")
+                neural.train(photos, folder, folder / "splat.ply")
+        except Exception:
+            logger.exception("Inspection %s has no photorealistic view", inspection_id)
+        finally:
+            for name in ("photos", "reconstruction", "splat"):
+                shutil.rmtree(folder / name, ignore_errors=True)
+            self._store.update(inspection_id, stage="")
 
 
 def _are_photos(files: list[Path]) -> bool:

@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Rebuilds the vendored bundles of the 3D viewer: npm install && npm run build",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "@sparkjsdev/spark": "2.5.0",
+    "esbuild": "^0.28.2",
+    "three": "0.188.0"
+  }
+}

@@ -15,10 +15,23 @@ MIN_MARKERS_PER_VIEW = 4
 
 
 @dataclass(frozen=True)
+class PhotoCamera:
+    """Lens and pose of one photo, in the OpenCV convention and mat millimetres."""
+
+    lens: np.ndarray  # (3, 3) pixels
+    distortion: np.ndarray  # OpenCV coefficients
+    rotation: np.ndarray  # (3, 3) mat -> camera
+    translation: np.ndarray  # (3,) mat -> camera
+
+    @property
+    def position(self) -> np.ndarray:
+        return -self.rotation.T @ self.translation
+
+
+@dataclass(frozen=True)
 class MatViews:
     mat: Mat
-    # Photo name -> camera position in mat coordinates, (3,) mm.
-    cameras_mm: dict[str, np.ndarray]
+    cameras: dict[str, PhotoCamera]  # by photo file name
 
 
 @dataclass(frozen=True)
@@ -63,7 +76,7 @@ def find_mat(photos: list[Path]) -> MatViews:
             seen[name] = (world, image, size)
     if len(seen) < MIN_VIEWS:
         raise _no_mat(len(seen), len(photos))
-    return MatViews(mat, _camera_positions(seen))
+    return MatViews(mat, _calibrate(seen))
 
 
 def _no_mat(found: int, total: int) -> InspectionError:
@@ -81,14 +94,14 @@ def _detector() -> cv2.aruco.ArucoDetector:
     return cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICTIONARY), parameters)
 
 
-def _camera_positions(
+def _calibrate(
     seen: dict[str, tuple[np.ndarray, np.ndarray, tuple[int, int]]],
-) -> dict[str, np.ndarray]:
+) -> dict[str, PhotoCamera]:
     """Calibrate the lens from the mat itself, so any phone works without setup."""
     groups: dict[tuple[int, int], list[str]] = defaultdict(list)
     for name, (_, _, size) in seen.items():
         groups[size].append(name)
-    positions = {}
+    cameras = {}
     for size, names in groups.items():
         if len(names) < MIN_VIEWS:
             continue
@@ -101,15 +114,15 @@ def _camera_positions(
             | cv2.CALIB_ZERO_TANGENT_DIST
             | cv2.CALIB_FIX_K3
         )
-        _, _, _, turns, moves = cv2.calibrateCamera(
+        _, lens, distortion, turns, moves = cv2.calibrateCamera(
             [seen[n][0] for n in names], [seen[n][1] for n in names], size, guess, None, flags=flags
         )
         for name, turn, move in zip(names, turns, moves, strict=True):
             rotation, _ = cv2.Rodrigues(turn)
-            positions[name] = (-rotation.T @ move).ravel()
-    if len(positions) < MIN_VIEWS:
-        raise _no_mat(len(positions), len(seen))
-    return positions
+            cameras[name] = PhotoCamera(lens, distortion.ravel(), rotation, move.ravel())
+    if len(cameras) < MIN_VIEWS:
+        raise _no_mat(len(cameras), len(seen))
+    return cameras
 
 
 def fit_similarity(source: np.ndarray, target: np.ndarray) -> Similarity:

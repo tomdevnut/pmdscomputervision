@@ -1,16 +1,13 @@
-# cad_match
+# CADmatch for iPhone
 
-A new Flutter project.
+Scan a part, choose its CAD model, and get a verdict with a 3D map of the deviations.
 
-## Getting Started
+- **Guided photos** (iOS 17, iPhone with LiDAR): Apple's Object Capture builds the model on the phone. Precise; takes a few minutes.
+- **LiDAR scan**: fuses the depth maps while you walk around the part. Fast; only finds errors larger than about 3 mm.
 
-This project is a starting point for a Flutter application.
+`ios/Runner/ScanCore.swift` holds the geometry and depends on nothing else, so it is tested on a Mac with simulated depth maps by `src/server/tests/test_ios_capture.py`.
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter test
+flutter build ios --no-codesign
+```

@@ -247,11 +247,24 @@ function showResult(inspection) {
       })));
     })
     .catch(() => stage.append(el('p', { class: 'centre fail' }, 'The 3D model could not be loaded.')));
-  stage.append(toolbar(viewer, tolerance));
+  const photo = inspection.files.includes('splat.ply') ? splatLoader(viewer, inspection) : null;
+  stage.append(toolbar(viewer, tolerance, photo));
   panel.append(...resultPanel(inspection, viewer));
 }
 
-function toolbar(viewer, tolerance) {
+/** Loads the photorealistic view the first time it is asked for. */
+function splatLoader(viewer, inspection) {
+  // One unit of the splat file is 100 mm (see photos/neural.py).
+  const transform = inspection.summary.scan.transform.map((row, i) =>
+    i < 3 ? [...row.slice(0, 3).map((value) => value * 100), row[3]] : row);
+  let loading = null;
+  return () => {
+    loading ??= viewer.loadPhoto(fileUrl(inspection.id, 'splat.ply'), transform);
+    return loading;
+  };
+}
+
+function toolbar(viewer, tolerance, loadPhoto) {
   const limit = [el('span'), el('span', {}, 'as drawn'), el('span')];
   const writeLimit = (value) => {
     limit[0].textContent = `−${(2 * value).toFixed(1)} mm missing`;
@@ -261,12 +274,20 @@ function toolbar(viewer, tolerance) {
   const toleranceText = el('output', {}, `±${tolerance.toFixed(2)} mm`);
   const exaggerationText = el('output', {}, 'off');
   const stops = PALETTE.map(([at, r, g, b]) => `rgb(${r} ${g} ${b}) ${(at + 1) * 50}%`).join(',');
-  const layers = [['cad', 'CAD'], ['scan', 'Scan'], ['both', 'Both']].map(([key, label]) =>
+  const choices = [['cad', 'CAD'], ['scan', 'Scan'], ['both', 'Both']];
+  if (loadPhoto) choices.push(['photo', 'Photo']);
+  const layers = choices.map(([key, label]) =>
     el('button', {
       type: 'button', 'aria-pressed': String(key === 'cad'),
       onclick: (event) => {
         layers.forEach((button) => button.setAttribute('aria-pressed', String(button === event.currentTarget)));
         viewer.setLayer(key);
+        if (key !== 'photo') return;
+        const button = event.currentTarget;
+        button.textContent = 'Loading…';
+        loadPhoto()
+          .catch((error) => console.error(error))
+          .finally(() => { button.textContent = label; });
       },
     }, label));
   return el('div', { class: 'toolbar' },
@@ -307,6 +328,7 @@ function resultPanel(inspection, viewer) {
   const downloads = [['report.html', 'Report'], ['cad_heatmap.ply', 'CAD heatmap'], ['scan_heatmap.ply', 'Scan heatmap'], ['summary.json', 'Data (JSON)'], ['splat.ply', 'Photorealistic model']];
   return [
     el('div', {}, el('h2', {}, inspection.title), el('p', { class: 'soft' }, `${inspection.part_name} · ${when(inspection.created)}`)),
+    inspection.stage ? el('p', { class: 'soft' }, `${inspection.stage}…`) : null,
     el('div', { class: 'verdict' }, el('strong', { class: summary.verdict }, VERDICTS[summary.verdict]),
       el('ul', {}, summary.reasons.map((reason) => el('li', {}, reason))),
       summary.warnings.map((warning) => el('p', { class: 'soft' }, warning))),

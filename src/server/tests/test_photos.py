@@ -45,7 +45,7 @@ def test_camera_positions_and_scale_are_recovered(tmp_path, name):
         photos.append(path)
     views = find_mat(photos)
     assert views.mat is mat
-    found = np.array([views.cameras_mm[p.name] for p in photos])
+    found = np.array([views.cameras[p.name].position for p in photos])
     np.testing.assert_allclose(found, eyes, atol=2.0)
 
     # The reconstruction lives in its own frame, with an arbitrary scale.

@@ -16,7 +16,7 @@ import numpy as np
 import open3d as o3d
 
 from cadmatch.errors import InspectionError
-from cadmatch.photos.scale import Similarity, find_mat, fit_similarity
+from cadmatch.photos.scale import MatViews, Similarity, find_mat, fit_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,9 @@ Progress = Callable[[int, str], None]
 class Reconstruction:
     model: Path  # PLY mesh, millimetres, z up from the mat
     photos: Path  # folder of the pictures that were used
-    cameras: Path  # JSON with the pose of each picture, before scaling
+    views: MatViews
+    # Points matched between pictures, with colours: PLY, before scaling.
+    sparse: Path
     to_mm: Similarity
 
 
@@ -85,17 +87,17 @@ def reconstruct(
     )
     progress(94, "Measuring the real size")
     cameras = output / "cameras.json"
-    to_mm = _scale_from_mat(cameras, views.cameras_mm)
+    to_mm = _scale_from_mat(cameras, views)
     model = workdir / "model.ply"
     _write_model(output / "model", to_mm, model)
-    return Reconstruction(model, photos, cameras, to_mm)
+    return Reconstruction(model, photos, views, output / "sparse.ply", to_mm)
 
 
-def _scale_from_mat(cameras: Path, positions_mm: dict[str, np.ndarray]) -> Similarity:
+def _scale_from_mat(cameras: Path, views: MatViews) -> Similarity:
     if not cameras.is_file():
         raise _failed("the camera positions are missing")
     recovered = {c["photo"]: np.array(c["translation"]) for c in json.loads(cameras.read_text())}
-    common = sorted(recovered.keys() & positions_mm.keys())
+    common = sorted(recovered.keys() & views.cameras.keys())
     if len(common) < 8:
         raise InspectionError(
             "photos_do_not_overlap",
@@ -104,7 +106,7 @@ def _scale_from_mat(cameras: Path, positions_mm: dict[str, np.ndarray]) -> Simil
         )
     return fit_similarity(
         np.array([recovered[name] for name in common]),
-        np.array([positions_mm[name] for name in common]),
+        np.array([views.cameras[name].position for name in common]),
     )
 
 

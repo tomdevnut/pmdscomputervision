@@ -21,6 +21,8 @@ dev = ["pytest>=8", "pytest-xdist>=3.6", "ruff>=0.14"]
 [project.optional-dependencies]
 # Only the Firebase worker needs this; the engine and the studio do not.
 backend = ["firebase-admin>=7"]
+# Photorealistic view of parts filmed with a phone; installs PyTorch.
+neural = ["metal-gauss>=0.4,<0.5; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 
 [build-system]
 requires = ["hatchling"]
