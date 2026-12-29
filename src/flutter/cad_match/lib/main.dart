@@ -10,9 +10,6 @@ import 'screens/main_page.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'utils.dart';
 
-const String kSaveFcmTokenUrl =
-    'https://save-fcm-token-5ja5umnfkq-ey.a.run.app';
-
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeFirebase();
@@ -40,7 +37,7 @@ Future<void> setupFirebaseMessaging() async {
       try {
         final idToken = await user.getIdToken();
         final response = await http.post(
-          Uri.parse(kSaveFcmTokenUrl),
+          functionUri('save-fcm-token'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization':

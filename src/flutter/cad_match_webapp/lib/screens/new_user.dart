@@ -3,9 +3,8 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../firebase_setup.dart';
 import '../shared_utils.dart';
-
-const String kNewUserUrl = 'https://new-user-5ja5umnfkq-ey.a.run.app';
 
 class NewUser extends StatefulWidget {
   const NewUser({super.key});
@@ -94,7 +93,7 @@ class _NewUserState extends State<NewUser> {
       };
 
       final response = await http.post(
-        Uri.parse(kNewUserUrl),
+        functionUri('new-user'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $idToken',

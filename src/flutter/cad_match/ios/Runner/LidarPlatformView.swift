@@ -115,6 +115,8 @@ final class LidarPlatformView: NSObject, FlutterPlatformView {
 
     private func startSession(options: ARSession.RunOptions) {
         guard ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) else {
+            // No camera picture will come: keep the white text above it readable.
+            sceneView.scene.background.contents = UIColor.black
             queue.async { [self] in
                 hint = .unsupported
                 report()
@@ -186,6 +188,17 @@ extension LidarPlatformView: ARSessionDelegate {
             report()
             updatePreview()
         }
+    }
+
+    /// After a phone call the phone may be somewhere else. Wait until ARKit recognises
+    /// the place, or new points would land beside the old ones. Until then the
+    /// tracking state is not normal, and nothing is added.
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
+    func sessionWasInterrupted(_ session: ARSession) {
+        lastFrame = nil
+        hint = .tracking
+        report()
     }
 
     private func isSteady(

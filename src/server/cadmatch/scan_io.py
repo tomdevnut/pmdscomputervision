@@ -77,10 +77,11 @@ def guess_units(points: np.ndarray, cad_diagonal_mm: float) -> str:
     """
     low, high = np.percentile(points, [1, 99], axis=0)
     extent = float(np.linalg.norm(high - low))
-    # Metres and millimetres cover nearly every scanner; the rest are fallbacks.
-    for units in ("mm", "m", "cm", "in"):
-        ratio = extent * UNIT_TO_MM[units] / cad_diagonal_mm
-        if 0.5 <= ratio <= 40:
+    ratios = {units: extent * to_mm / cad_diagonal_mm for units, to_mm in UNIT_TO_MM.items()}
+    # Metres and millimetres cover nearly every scanner, unless the scene would be
+    # so large that another unit explains it better.
+    for units, largest in (("mm", 15), ("m", 15), ("cm", 1.7), ("in", 15), ("mm", 40), ("m", 40)):
+        if 0.5 <= ratios[units] <= largest:
             return units
     raise InspectionError(
         "scan_wrong_size",

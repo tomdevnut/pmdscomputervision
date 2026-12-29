@@ -12,7 +12,13 @@ import open3d as o3d
 from cadmatch import __version__
 from cadmatch.cad import CadModel, load_step
 from cadmatch.config import InspectionConfig
-from cadmatch.defects import Defect, find_defects, flag_scanner_artefacts
+from cadmatch.defects import (
+    Defect,
+    find_defects,
+    find_gaps,
+    find_unexplained,
+    flag_scanner_artefacts,
+)
 from cadmatch.deviation import (
     IN_TOLERANCE,
     PointDeviations,
@@ -33,6 +39,8 @@ Progress = Callable[[int, str], None]
 
 # Share of judged spots that may be too close to call in a part that passes.
 MAX_UNCERTAIN_SHARE = 0.05
+# One or two bad spots among thousands are chance.
+MIN_SCATTERED_SPOTS = 3
 
 
 @dataclass(frozen=True)
@@ -120,6 +128,7 @@ def inspect_against(
         scan = load_scan(scan_path, cad.diagonal_mm, config)
         progress(30, "Isolating the part")
         part = isolate_part(scan, cad, config.max_scan_points, config.seed)
+        config = config.for_noise(part.noise_mm)
         progress(45, "Aligning the scan with the CAD model")
         registration = register(part, cad, config.seed)
         progress(70, "Measuring deviations")
@@ -128,7 +137,13 @@ def inspect_against(
         progress(80, "Checking holes and planes")
         support = part.support.moved(registration.transform) if part.support else None
         features = measure_features(points, part, support, cad, config)
-        defects = flag_scanner_artefacts(find_defects(surface, cad), features, config.source)
+        found = find_defects(surface, cad)
+        closed = {f.name for f in features if f.status == "missing"}
+        unexplained = find_unexplained(points, part, support, surface, found, cad, config)
+        # A hole reported as closed does not need its filling listed as well.
+        defects = found.defects + [d for d in unexplained if d.where not in closed]
+        defects = flag_scanner_artefacts(defects, features, config.source)
+        gaps = find_gaps(surface, cad, config)
 
     warnings = []
     if scan.units_were_guessed:
@@ -149,7 +164,7 @@ def inspect_against(
             f"{'bigger' if size_error > 0 else 'smaller'} than drawn. If photos were used, "
             "check with a ruler that the mat was printed at 100% scale."
         )
-    verdict, reasons = _decide(surface, features, defects, config)
+    verdict, reasons = _decide(surface, features, defects, found.scattered, gaps, config)
     logger.info("Inspection finished: %s", verdict)
     return InspectionResult(
         verdict=verdict,
@@ -172,6 +187,8 @@ def _decide(
     surface: SurfaceDeviations,
     features: list[FeatureResult],
     defects: list[Defect],
+    scattered: int,
+    gaps: list[str],
     config: InspectionConfig,
 ) -> tuple[Verdict, list[str]]:
     """Fail or pass only what the measurement proves (the rule of ISO 14253-1)."""
@@ -210,11 +227,22 @@ def _decide(
     unclear = [f.name for f in features if f.status == "uncertain"]
     if unclear:
         doubts.append(f"Too close to the limit to call: {', '.join(unclear)}.")
-    # Holes are what a drawing cares about most: never pass a part in silence
-    # when one of them could not be checked.
-    unseen = [f.name for f in features if f.status == "not_seen" and f.kind == "hole"]
-    if unseen:
-        doubts.append(f"Not visible well enough to be checked: {', '.join(unseen)}.")
+    if scattered >= MIN_SCATTERED_SPOTS:
+        doubts.append(
+            "Some spots are out of tolerance, but too few and scattered to tell a small defect "
+            "from a scanning error. Scan closer."
+        )
+    # Holes and bosses are what a drawing cares about most: never pass a part in
+    # silence when one of them could not be checked.
+    unseen = [f.name for f in features if f.status == "not_seen"]
+    crucial = [f.name for f in features if f.status == "not_seen" and f.kind != "plane"]
+    if crucial:
+        doubts.append(f"Not visible well enough to be checked: {', '.join(crucial)}.")
+    if gaps:
+        doubts.append(
+            f"Part of {', '.join(gaps)} was not scanned, although the area around it was. "
+            "Something hid it, or there is a hole that should not be there."
+        )
     for name in dict.fromkeys(defect.where for defect in defects if defect.needs_check):
         doubts.append(
             f"{name} looks partly closed. Photos often show a film across holes that are open: "
@@ -222,7 +250,10 @@ def _decide(
         )
     if doubts:
         return "inconclusive", doubts
-    return "pass", [f"Everything that was scanned is within ±{config.tolerance_mm:g} mm."]
+    reasons = [f"Everything that was scanned is within ±{config.tolerance_mm:g} mm."]
+    if unseen:
+        reasons.append(f"Not scanned, so not checked: {', '.join(unseen)}.")
+    return "pass", reasons
 
 
 def _statistics(

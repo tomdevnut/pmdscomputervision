@@ -19,6 +19,11 @@ def change_password(request: https_fn.Request) -> https_fn.Response:
 
 def _change(request: https_fn.Request, caller: str) -> https_fn.Response:
     uid, password = json_field(request, "uid"), json_field(request, "new_password")
+    db = firestore.client()
+    profile = db.collection("users").document(uid).get().to_dict() or {}
+    # Otherwise one superuser could take over the account of another.
+    if uid != caller and profile.get("level", 0) >= SUPERUSER_LEVEL:
+        raise HttpError(403, "Forbidden: Superusers cannot be modified.")
     try:
         auth.update_user(uid, password=password)
         auth.revoke_refresh_tokens(uid)
@@ -27,7 +32,7 @@ def _change(request: https_fn.Request, caller: str) -> https_fn.Response:
     except ValueError as error:
         raise HttpError(400, f"Bad Request: {error}") from error
     notify(
-        firestore.client(),
+        db,
         uid,
         "Session ended",
         "Your password has been changed by an administrator. Please log in again.",

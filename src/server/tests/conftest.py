@@ -29,6 +29,24 @@ def step_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def make_scan(tmp_path_factory: pytest.TempPathFactory):
     folder = tmp_path_factory.mktemp("scans")
 
+    return _scan_maker(folder)
+
+
+@pytest.fixture(scope="session")
+def make_shape_scan(tmp_path_factory: pytest.TempPathFactory):
+    """Scan any CAD shape: make_shape_scan(name, shape)."""
+    folder = tmp_path_factory.mktemp("shapes")
+
+    def make(name: str, shape: cq.Shape) -> Path:
+        path = folder / f"{name}.ply"
+        frames = simulate.simulate_frames(shape, FAST, 3)
+        simulate.write_scan_ply(str(path), *simulate.frames_to_cloud(frames))
+        return path
+
+    return make
+
+
+def _scan_maker(folder: Path):
     def make(key: str, seed: int = 3, spec: ScannerSpec = FAST) -> Path:
         path = folder / f"{key}_{spec.name}_{spec.frames}_{seed}.ply"
         if not path.exists():

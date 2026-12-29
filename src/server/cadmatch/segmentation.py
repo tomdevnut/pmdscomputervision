@@ -123,15 +123,24 @@ def _spacing(points: np.ndarray) -> float:
 
 
 def _estimate_noise(points: np.ndarray, seed: int) -> float:
-    """Typical scatter around the local surface: median residual of small plane fits."""
+    """Typical scatter around the local surface: median residual of small plane fits.
+
+    Patches must be small, or on a thin plate they would mix its two sides. But in a
+    dense and noisy cloud a small patch is a ball that shows no surface at all: when
+    that happens, look wider.
+    """
     rng = np.random.default_rng(seed)
     probe = points[rng.choice(len(points), min(2000, len(points)), replace=False)]
-    _, index = cKDTree(points).query(probe, k=min(40, len(points)), workers=-1)
-    patches = points[index]  # (P, 40, 3)
-    centred = patches - patches.mean(axis=1, keepdims=True)
-    # The smallest singular value measures the spread across the fitted plane.
-    smallest = np.linalg.svd(centred, compute_uv=False)[:, 2]
-    return float(np.median(smallest / np.sqrt(patches.shape[1])))
+    tree = cKDTree(points)
+    for neighbours in (12, 40):
+        _, index = tree.query(probe, k=min(neighbours, len(points)), workers=-1)
+        patches = points[index]  # (P, neighbours, 3)
+        centred = patches - patches.mean(axis=1, keepdims=True)
+        # The smallest singular value measures the spread across the fitted plane.
+        spread = np.linalg.svd(centred, compute_uv=False)
+        if np.median(spread[:, 2] / np.maximum(spread[:, 1], 1e-12)) < 0.25:
+            break
+    return float(np.median(spread[:, 2]) / np.sqrt(patches.shape[1]))
 
 
 def _find_support(

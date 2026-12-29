@@ -32,6 +32,9 @@ class JobRunner:
         for inspection in reversed(store.all()):
             if inspection.status in ("queued", "running"):
                 self.submit(inspection.id)
+            elif inspection.status == "done" and inspection.stage:
+                # Closed while drawing the photorealistic view: go without it.
+                self._clean_up(inspection.id)
         threading.Thread(target=self._loop, name="inspections", daemon=True).start()
 
     def submit(self, inspection_id: str) -> None:
@@ -50,6 +53,9 @@ class JobRunner:
                 self._run(inspection_id)
             except KeyError:
                 logger.info("Inspection %s was deleted before it ran", inspection_id)
+            except Exception:
+                # For example a full disk. The next inspections must still run.
+                logger.exception("The state of inspection %s could not be saved", inspection_id)
             finally:
                 self._queue.task_done()
 
@@ -102,9 +108,12 @@ class JobRunner:
         except Exception:
             logger.exception("Inspection %s has no photorealistic view", inspection_id)
         finally:
-            for name in ("photos", "reconstruction", "splat"):
-                shutil.rmtree(folder / name, ignore_errors=True)
-            self._store.update(inspection_id, stage="")
+            self._clean_up(inspection_id)
+
+    def _clean_up(self, inspection_id: str) -> None:
+        for name in ("photos", "reconstruction", "splat"):
+            shutil.rmtree(self._store.folder(inspection_id) / name, ignore_errors=True)
+        self._store.update(inspection_id, stage="")
 
 
 def _are_photos(files: list[Path]) -> bool:

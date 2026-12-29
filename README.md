@@ -59,7 +59,7 @@ A scan can only prove errors larger than its own. The program knows this, and sa
 | iPhone LiDAR | 3 mm | gross errors, missing holes |
 | Industrial scanner | 0.05 mm | fine tolerances |
 
-These are cautious assumptions, **not a calibration**. Inspect a part whose real size you know, then set the accuracy you measured with `--accuracy`. How the numbers are computed, and what has been checked so far, is in [docs/accuracy.md](docs/accuracy.md).
+These are cautious assumptions, **not a calibration**. Inspect a part whose real size you know, then set the accuracy you measured with `--accuracy`. A scan noisier than its method should be is trusted less. How the numbers are computed, and what has been checked so far, is in [docs/accuracy.md](docs/accuracy.md).
 
 ## What is in here
 

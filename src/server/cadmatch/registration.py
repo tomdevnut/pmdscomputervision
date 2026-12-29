@@ -21,7 +21,7 @@ YAW_STEPS = 24
 RANSAC_RUNS = 6
 # Real scans, defects included, stay above 0.7. Far below, the pose is wrong and
 # every number computed from it would be nonsense.
-MIN_OVERLAP = 0.5
+MIN_OVERLAP = 0.65
 
 
 @dataclass(frozen=True)

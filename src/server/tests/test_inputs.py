@@ -4,6 +4,7 @@ import numpy as np
 import open3d as o3d
 import pytest
 
+from cadmatch.cli import main
 from cadmatch.config import InspectionConfig
 from cadmatch.errors import InspectionError
 from cadmatch.scan_io import guess_units, load_scan
@@ -35,6 +36,30 @@ def test_calibrated_accuracy_wins_over_the_default():
 def test_units_are_guessed_from_the_size(scale, expected):
     points = np.random.default_rng(0).uniform(0, 300, (2000, 3)) * scale
     assert guess_units(points, cad_diagonal_mm=150) == expected
+
+
+def test_a_part_in_inches_is_not_taken_for_metres():
+    points = np.random.default_rng(0).uniform(0, 1, (5000, 3)) * [120, 70, 60] / 25.4
+    assert guess_units(points, cad_diagonal_mm=151) == "in"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["inspect", "part.step", "scan.ply", "--tolerance", "0,5"],
+        ["inspect", "missing.step", "missing.ply"],
+        ["mat", "--out", "/no/such/folder/mat.pdf"],
+        ["nonsense"],
+    ],
+)
+def test_mistakes_never_look_like_a_verdict(arguments, capsys):
+    """Exit codes 1 and 2 mean "bad part" and "cannot tell" to a production line."""
+    try:
+        code = main(arguments)
+    except SystemExit as stop:
+        code = stop.code
+    assert code == 3
+    assert "Error" in capsys.readouterr().err
 
 
 def test_absurd_size_is_refused():

@@ -55,6 +55,8 @@ cd src/flutter/cad_match_webapp && flutter run -d chrome --dart-define=USE_EMULA
 
 Create a user in the emulator page (http://localhost:4000): first the login, then a document `users/{uid}` with `level: 2` and `enabled: true`. On macOS, start the emulators with `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`.
 
+The iPhone app takes the project from `ios/Runner/GoogleService-Info.plist`. To run it on the emulators, set `PROJECT_ID` to `demo-cadmatch` and `STORAGE_BUCKET` to `demo-cadmatch.firebasestorage.app` in that file for the time of the test, and do not commit the change.
+
 ## Apps
 
 ```bash

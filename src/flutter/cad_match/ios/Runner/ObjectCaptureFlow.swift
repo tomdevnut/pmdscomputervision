@@ -10,9 +10,9 @@ import UIKit
 /// millimetres, photogrammetry by tenths. The result is in metres, because the
 /// phone knows how far it moved between pictures.
 enum ObjectCapturePlugin {
-    static func register(messenger: FlutterBinaryMessenger, host: UIViewController) {
+    static func register(messenger: FlutterBinaryMessenger) {
         let channel = FlutterMethodChannel(name: "devnut.capture", binaryMessenger: messenger)
-        channel.setMethodCallHandler { [weak host] call, result in
+        channel.setMethodCallHandler { call, result in
             switch call.method {
             case "isSupported":
                 if #available(iOS 17.0, *) {
@@ -21,15 +21,28 @@ enum ObjectCapturePlugin {
                     result(false)
                 }
             case "capture":
-                guard #available(iOS 17.0, *), let host else {
+                guard #available(iOS 17.0, *) else {
                     result(FlutterError(code: "UNSUPPORTED", message: nil, details: nil))
                     return
                 }
-                Task { @MainActor in present(on: host, result) }
+                Task { @MainActor in
+                    guard let host = frontScreen() else {
+                        result(FlutterError(code: "NO_SCREEN", message: nil, details: nil))
+                        return
+                    }
+                    present(on: host, result)
+                }
             default:
                 result(FlutterMethodNotImplemented)
             }
         }
+    }
+
+    @MainActor
+    private static func frontScreen() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive }?.keyWindow?
+            .rootViewController
     }
 
     @available(iOS 17.0, *)

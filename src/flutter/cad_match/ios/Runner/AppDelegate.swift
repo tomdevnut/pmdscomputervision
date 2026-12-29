@@ -2,31 +2,30 @@ import Flutter
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-
-    guard let controller = window?.rootViewController as? FlutterViewController else {
-      fatalError("rootViewController is not type FlutterViewController")
-    }
-
-    let plyViewFactory = PlyViewFactory(messenger: controller.binaryMessenger)
-    self.registrar(forPlugin: "ply-view-plugin")!.register(
-      plyViewFactory,
-      withId: "ply_viewer"
-    )
-
-    let lidarFactory = LidarViewFactory(messenger: controller.binaryMessenger)
-    self.registrar(forPlugin: "devnut-lidar-plugin")!.register(
-      lidarFactory,
-      withId: "devnut.lidar_view"
-    )
-
-    ObjectCapturePlugin.register(messenger: controller.binaryMessenger, host: controller)
-
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    let registry = engineBridge.pluginRegistry
+    GeneratedPluginRegistrant.register(with: registry)
+
+    if let registrar = registry.registrar(forPlugin: "ply-view-plugin") {
+      registrar.register(PlyViewFactory(messenger: registrar.messenger()), withId: "ply_viewer")
+    }
+    if let registrar = registry.registrar(forPlugin: "devnut-lidar-plugin") {
+      registrar.register(
+        LidarViewFactory(messenger: registrar.messenger()), withId: "devnut.lidar_view")
+    }
+    if let registrar = registry.registrar(forPlugin: "devnut-capture-plugin") {
+      ObjectCapturePlugin.register(messenger: registrar.messenger())
+    }
+  }
 }
+
+/// iOS 27 closes apps that do not use scenes. Named in Info.plist.
+class SceneDelegate: FlutterSceneDelegate {}

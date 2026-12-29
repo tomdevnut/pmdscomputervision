@@ -211,7 +211,9 @@ def _measure_cylinder(
     relative = scan.points - feature.point
     along = relative @ feature.direction
     radial = np.linalg.norm(relative - np.outer(along, feature.direction), axis=1)
-    if feature.kind == "hole" and _is_filled(feature, scan, along, radial, support, part, config):
+    if feature.kind == "hole" and _is_filled(
+        feature, scan, along, radial, support, part, cad, config
+    ):
         return _result(feature, "missing", "The hole is closed, or much smaller than drawn.", 0)
 
     use = _on_feature(feature, scan, cad) & (np.abs(along) < feature.length_mm / 2)
@@ -270,6 +272,7 @@ def _is_filled(
     radial: np.ndarray,
     support: SupportPlane | None,
     part: IsolatedPart,
+    cad: CadModel,
     config: InspectionConfig,
 ) -> bool:
     """True when the scan shows a surface closing the middle of the hole."""
@@ -286,6 +289,14 @@ def _is_filled(
     if expected < MIN_POINTS_ACROSS_HOLE:
         return False
     inside = surface & (radial < core)
+    # The floor of a blind hole or of a counterbore is meant to be there.
+    foot = scan.foot - feature.point
+    foot_radial = np.linalg.norm(
+        foot - np.outer(foot @ feature.direction, feature.direction), axis=1
+    )
+    on_floor = np.abs(cad.triangle_normals[scan.triangle] @ feature.direction) > 0.85
+    on_floor &= (foot_radial < radius) & (np.abs(scan.signed_mm) < feature.length_mm / 2)
+    inside &= ~on_floor
     if support is not None and abs(float(support.normal @ feature.direction)) > 0.7:
         # At the bottom of a through hole one sees the table, dark and badly measured.
         middle = support.height(feature.point[None])[0]

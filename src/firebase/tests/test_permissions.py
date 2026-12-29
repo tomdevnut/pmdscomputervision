@@ -42,6 +42,8 @@ def test_superusers_are_protected(sign_in):
     sign_in("other_root", 2)
     assert post("disable_user", root, uid="other_root").status_code == 403
     assert post("delete_user", root, uid="other_root").status_code == 403
+    changed = post("change_password", root, uid="other_root", new_password="taken-over")
+    assert changed.status_code == 403
     assert post("delete_user", root, uid="root").status_code == 403
 
 

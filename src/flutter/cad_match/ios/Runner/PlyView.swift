@@ -78,6 +78,9 @@ final class PlyView: NSObject, FlutterPlatformView {
         let (center, radius) = node.boundingSphere
         let camera = SCNCamera()
         camera.fieldOfView = 35
+        // The angle applies to the shorter side, so the part fits on an upright phone too.
+        let upright = sceneView.bounds.width < sceneView.bounds.height
+        camera.projectionDirection = upright ? .horizontal : .vertical
         // Models are in millimetres: the default far plane of 100 would cut them.
         camera.automaticallyAdjustsZRange = true
         let cameraNode = SCNNode()
@@ -85,7 +88,7 @@ final class PlyView: NSObject, FlutterPlatformView {
         // CAD models have z pointing up.
         let direction = simd_normalize(SIMD3<Float>(0.75, -1.15, 0.85))
         let target = SIMD3(center.x, center.y, center.z)
-        cameraNode.simdPosition = target + direction * radius * 4
+        cameraNode.simdPosition = target + direction * radius * 3.4
         cameraNode.simdLook(at: target, up: SIMD3(0, 0, 1), localFront: SCNNode.simdLocalFront)
         root.addChildNode(cameraNode)
         sceneView.pointOfView = cameraNode

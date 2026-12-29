@@ -123,3 +123,22 @@ def test_trend_finds_the_drifting_dimension(tmp_path):
     assert worst["name"] == "Hole 1 – position" and not worst["capable"]
     assert [round(s["deviation"], 2) for s in worst["samples"]] == [0, 0.15, 0.3, 0.45, 0.6, 0.75]
     assert best["capable"] and best["cpk"] == 10
+
+
+def test_one_failure_does_not_stop_the_queue(studio, step_file, make_scan, monkeypatch):
+    client, internals = studio
+    runner, store = internals["runner"], internals["store"]
+    real, calls = store.update, []
+
+    def full_disk_once(inspection_id, **changes):
+        calls.append(changes)
+        if changes.get("status") == "running" and len(calls) < 4:
+            raise OSError("No space left on device")
+        return real(inspection_id, **changes)
+
+    monkeypatch.setattr(store, "update", full_disk_once)
+    upload(client, step_file, make_scan("good"))
+    runner.wait_until_idle()
+    second = upload(client, step_file, make_scan("good"), source="photogrammetry").json["id"]
+    runner.wait_until_idle()
+    assert store.get(second).status == "done"

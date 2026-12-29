@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'single_user.dart';
+import '../firebase_setup.dart';
 import '../shared_utils.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-
-const String kCleanScansUrl = 'https://clean-scans-5ja5umnfkq-ey.a.run.app';
 
 class SettingsPage extends StatefulWidget {
   final int level;
@@ -26,7 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final idToken = await user.getIdToken();
 
       final response = await http.post(
-        Uri.parse(kCleanScansUrl),
+        functionUri('clean-scans'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $idToken',

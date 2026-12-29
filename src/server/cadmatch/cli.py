@@ -6,6 +6,7 @@ import sys
 import threading
 import webbrowser
 from pathlib import Path
+from typing import NoReturn
 
 from cadmatch import __version__
 from cadmatch.config import DEFAULT_SENSOR_ACCURACY_MM, UNIT_TO_MM, InspectionConfig
@@ -16,10 +17,16 @@ EXIT_CODES = {"pass": 0, "fail": 1, "inconclusive": 2}
 EXIT_ERROR = 3
 
 
+class _Parser(argparse.ArgumentParser):
+    """A typing mistake must not look like a verdict: argparse would exit with 2."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, f"Error: {message}\n")
+
+
 def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="cadmatch", description="Compare a scanned part with its CAD model."
-    )
+    parser = _Parser(prog="cadmatch", description="Compare a scanned part with its CAD model.")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     _add_studio(commands)
@@ -31,6 +38,11 @@ def main(arguments: list[str] | None = None) -> int:
         return int(options.run(options))
     except InspectionError as error:
         print(f"Error: {error.message}", file=sys.stderr)
+        return EXIT_ERROR
+    except Exception as error:
+        # Python would exit with 1, which means "the part is bad".
+        logging.getLogger(__name__).debug("Unexpected error", exc_info=True)
+        print(f"Error: {type(error).__name__}: {error}", file=sys.stderr)
         return EXIT_ERROR
 
 

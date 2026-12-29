@@ -13,6 +13,14 @@ const String _host = String.fromEnvironment(
   defaultValue: 'localhost',
 );
 
+/// Address of an HTTP Cloud Function, such as `new-user`.
+Uri functionUri(String name) => _useEmulators
+    ? Uri.parse(
+        'http://$_host:5001/demo-cadmatch/europe-west3/'
+        '${name.replaceAll('-', '_')}',
+      )
+    : Uri.parse('https://$name-5ja5umnfkq-ey.a.run.app');
+
 Future<void> initializeFirebase() async {
   final options = DefaultFirebaseOptions.currentPlatform;
   if (!_useEmulators) {

@@ -435,7 +435,11 @@ function openDialog() {
     el('div', { class: 'pair' },
       el('label', { class: 'field' }, el('span', {}, 'Tolerance (± mm)'), el('input', { type: 'number', name: 'tolerance_mm', value: '1', min: '0.01', step: 'any', required: true })),
       el('label', { class: 'field' }, el('span', {}, 'How it was scanned'), source)),
-    el('label', { class: 'field' }, el('span', {}, 'Name'), el('input', { name: 'title', placeholder: 'Serial number, batch…' })),
+    el('div', { class: 'pair' },
+      el('label', { class: 'field' }, el('span', {}, 'Name'), el('input', { name: 'title', placeholder: 'Serial number, batch…' })),
+      el('label', { class: 'field' }, el('span', {}, 'Unit of the scan'), el('select', { name: 'scan_units' },
+        [['auto', 'Work it out'], ['mm', 'Millimetres'], ['cm', 'Centimetres'], ['m', 'Metres'], ['in', 'Inches']]
+          .map(([value, label]) => el('option', { value }, label))))),
     canUsePhone || info.photos_unavailable ? null : el('small', { class: 'soft' }, 'To film with a phone, start the studio with: cadmatch studio --lan'),
     alertText,
     el('div', { class: 'dialog-actions' }, el('button', { type: 'button', class: 'button', onclick: () => dialog.close() }, 'Cancel'), submit));

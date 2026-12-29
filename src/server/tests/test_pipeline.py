@@ -186,3 +186,79 @@ def test_the_table_seen_through_a_hole_is_not_material(bracket, tmp_path):
     result = inspect_against(bracket, path, PHOTOS)
     assert {f.name for f in result.features if f.status == "missing"} == set()
     assert result.verdict == "pass", result.reasons
+
+
+def test_a_missing_boss_is_found(bracket, make_shape_scan):
+    """No CAD surface resembles the flat area left behind, so it could go unnoticed."""
+    boss = cq.Workplane("XY", origin=(10, -8, 8)).circle(11.01).extrude(20)
+    without = cq.Workplane(obj=demo.bracket()).cut(boss).val()
+    result = inspect_against(bracket, make_shape_scan("no_boss", without), PHOTOS)
+    assert result.verdict == "fail"
+    assert result.defects[0].kind == "missing" and result.defects[0].where == "Boss 1"
+
+
+def test_a_hole_that_should_not_exist_is_found(bracket, make_shape_scan):
+    hole = cq.Workplane("XY").center(45, 10).circle(6).extrude(8)
+    drilled = cq.Workplane(obj=demo.bracket()).cut(hole).val()
+    result = inspect_against(bracket, make_shape_scan("extra_hole", drilled), PHOTOS)
+    assert result.verdict == "fail"
+    assert np.linalg.norm(np.subtract(result.defects[0].position[:2], (45, 10))) < 8
+
+
+def test_a_window_never_cut_is_found(make_shape_scan):
+    """Only round holes are features: the opening is known from the surfaces alone."""
+    window = cq.Workplane("XY").center(44, 8).rect(20, 16).extrude(8)
+    drawn = build_cad_model(cq.Workplane(obj=demo.bracket()).cut(window).val())
+    result = inspect_against(drawn, make_shape_scan("solid", demo.bracket()), PHOTOS)
+    assert result.verdict == "fail"
+    assert result.defects[0].kind == "excess"
+
+
+def sampled(shape: cq.Shape, path, count: int):
+    model = build_cad_model(shape)
+    mesh = o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(model.vertices), o3d.utility.Vector3iVector(model.triangles)
+    )
+    mesh.compute_triangle_normals()
+    o3d.utility.random.seed(0)
+    o3d.io.write_point_cloud(
+        str(path), mesh.sample_points_uniformly(count, use_triangle_normal=True)
+    )
+    return path
+
+
+@pytest.mark.parametrize(("depth", "passes"), [(0, True), (5, False)])
+def test_a_small_pit_in_a_coarse_scan_never_passes(tmp_path, depth, passes):
+    block = cq.Workplane("XY").box(120, 80, 30).faces(">Z").workplane().center(30, 20).hole(16)
+    made = block
+    if depth:
+        made = block.cut(cq.Workplane("XY", origin=(-20, -10, 15 - depth)).rect(8, 8).extrude(9))
+    scan = sampled(made.val(), tmp_path / "scan.ply", 8000)
+    config = InspectionConfig(tolerance_mm=1.0, source="structured_light")
+    result = inspect_against(build_cad_model(block.val()), scan, config)
+    assert (result.verdict == "pass") == passes, result.reasons
+
+
+def test_a_short_plate_never_passes(tmp_path):
+    drawn = build_cad_model(cq.Workplane("XY").box(100, 60, 2).val())
+    config = InspectionConfig(tolerance_mm=1.0, source="structured_light")
+    good = sampled(cq.Workplane("XY").box(100, 60, 2).val(), tmp_path / "good.ply", 20000)
+    assert inspect_against(drawn, good, config).verdict == "pass"
+    short = sampled(cq.Workplane("XY").box(96, 60, 2).val(), tmp_path / "short.ply", 20000)
+    assert inspect_against(drawn, short, config).verdict == "fail"
+
+
+def test_the_floor_of_a_blind_hole_is_not_a_closed_hole(tmp_path):
+    part = cq.Workplane("XY").box(80, 60, 40).faces(">Z").workplane().hole(12, 12)
+    part = part.faces(">X").workplane().hole(20, 6).faces("<Y").workplane().cboreHole(6, 24, 8)
+    scan = sampled(part.val(), tmp_path / "scan.ply", 150_000)
+    config = InspectionConfig(tolerance_mm=1.0, source="structured_light")
+    result = inspect_against(build_cad_model(part.val()), scan, config)
+    assert result.verdict == "pass", result.reasons
+
+
+def test_a_noisy_scan_of_unknown_origin_is_not_trusted(bracket, make_scan):
+    """People do not always say how they scanned; the noise tells enough."""
+    config = InspectionConfig(tolerance_mm=1.0, source="unknown")
+    result = inspect_against(bracket, make_scan("good", spec=PHONE_LIDAR), config)
+    assert result.verdict == "inconclusive", result.reasons

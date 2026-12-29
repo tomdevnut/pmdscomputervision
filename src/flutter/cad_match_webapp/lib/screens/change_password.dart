@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import '../firebase_setup.dart';
 import '../shared_utils.dart';
-
-const String kChangePasswordUrl =
-    'https://change-password-5ja5umnfkq-ey.a.run.app';
 
 class ChangePassword extends StatefulWidget {
   final String userId;
@@ -57,7 +55,7 @@ class _ChangePasswordState extends State<ChangePassword> {
       }
 
       final response = await http.post(
-        Uri.parse(kChangePasswordUrl),
+        functionUri('change-password'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $idToken',

@@ -1,6 +1,6 @@
 """Inspection settings. Every length is in millimetres."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from typing import Any, Literal
 
 ScanUnits = Literal["auto", "m", "cm", "mm", "in"]
@@ -16,8 +16,13 @@ DEFAULT_SENSOR_ACCURACY_MM: dict[str, float] = {
     "lidar": 3.0,
     "photogrammetry": 0.4,
     "structured_light": 0.05,
-    "unknown": 0.2,
+    # Never better than a method we know: see for_noise().
+    "unknown": 0.4,
 }
+# Scatter reveals a scan worse than its method should give, or a coarse scanner when
+# nobody says which one was used; in that case there is more reason for caution.
+ACCURACY_PER_NOISE = 3.0
+ACCURACY_PER_NOISE_IF_UNKNOWN = 5.0
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,15 @@ class InspectionConfig:
         if self.sensor_accuracy_mm is not None:
             return self.sensor_accuracy_mm
         return DEFAULT_SENSOR_ACCURACY_MM[self.source]
+
+    def for_noise(self, noise_mm: float) -> "InspectionConfig":
+        """The same settings, trusting a noisy scan less. A calibrated value is kept."""
+        if self.sensor_accuracy_mm is not None:
+            return self
+        unknown = self.source == "unknown"
+        factor = ACCURACY_PER_NOISE_IF_UNKNOWN if unknown else ACCURACY_PER_NOISE
+        accuracy = max(self.accuracy_mm, factor * noise_mm)
+        return replace(self, sensor_accuracy_mm=accuracy)
 
     @classmethod
     def from_mapping(cls, values: dict[str, Any]) -> "InspectionConfig":

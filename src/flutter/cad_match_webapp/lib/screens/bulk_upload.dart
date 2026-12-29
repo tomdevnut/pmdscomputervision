@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:convert';
+import '../firebase_setup.dart';
 import '../shared_utils.dart';
 
 class BulkUpload extends StatefulWidget {
@@ -15,9 +16,6 @@ class BulkUpload extends StatefulWidget {
 class _BulkUploadState extends State<BulkUpload> {
   PlatformFile? _selectedFile;
   bool _isUploading = false;
-
-  final String _functionUrl =
-      'https://bulk-create-users-5ja5umnfkq-ey.a.run.app';
 
   @override
   void dispose() {
@@ -81,7 +79,10 @@ class _BulkUploadState extends State<BulkUpload> {
       }
       final idToken = await user.getIdToken();
 
-      var request = http.MultipartRequest('POST', Uri.parse(_functionUrl));
+      var request = http.MultipartRequest(
+        'POST',
+        functionUri('bulk-create-users'),
+      );
 
       final http.MultipartFile multipartFile;
       if (_selectedFile!.bytes != null) {

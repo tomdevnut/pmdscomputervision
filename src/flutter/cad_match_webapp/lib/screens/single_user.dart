@@ -3,12 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import '../firebase_setup.dart';
 import '../shared_utils.dart';
 import 'change_password.dart';
-
-const String kDeleteUserUrl = 'https://delete-user-5ja5umnfkq-ey.a.run.app';
-const String kDisableUserUrl = 'https://disable-user-5ja5umnfkq-ey.a.run.app';
-const String kEnableUserUrl = 'https://enable-user-5ja5umnfkq-ey.a.run.app';
 
 class SingleUserPage extends StatefulWidget {
   final String userId;
@@ -122,9 +119,9 @@ class _SingleUserPageState extends State<SingleUserPage> {
         throw Exception('User is not authenticated.');
       }
 
-      final url = isEnabled ? kDisableUserUrl : kEnableUserUrl;
+      final function = isEnabled ? 'disable-user' : 'enable-user';
       final response = await http.post(
-        Uri.parse(url),
+        functionUri(function),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $idToken',
@@ -160,7 +157,7 @@ class _SingleUserPageState extends State<SingleUserPage> {
       }
 
       final response = await http.post(
-        Uri.parse(kDeleteUserUrl),
+        functionUri('delete-user'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $idToken',

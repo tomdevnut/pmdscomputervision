@@ -33,7 +33,7 @@ class PointDeviations:
     signed_mm: np.ndarray  # (N,) positive = extra material
     foot: np.ndarray  # (N, 3) matching point on the CAD surface
     triangle: np.ndarray  # (N,) CAD triangle that holds the foot
-    # False when the point faces away from the surface it is closest to.
+    # False when no CAD surface nearby faces the way this point does.
     matched: np.ndarray  # (N,) bool
 
 
@@ -47,7 +47,8 @@ class SurfaceDeviations:
     deviation_mm: np.ndarray  # (S,) NaN where not seen
     uncertainty_mm: np.ndarray  # (S,) 95 %, NaN where not seen
     state: np.ndarray  # (S,) one of the constants above
-    # Scanners round sharp edges, so spots next to one are shown but not judged.
+    # Scanners round sharp edges, so spots next to one are shown but not judged,
+    # unless they are off by more than any rounding.
     near_edge: np.ndarray  # (S,) bool
     spot_area_mm2: float
     spot_radius_mm: float
@@ -68,11 +69,13 @@ def measure_points(
     normals = part.normals @ registration.transform[:3, :3].T
     signed = cad.signed_distance(points)
     foot, triangle = cad.closest(points)
-    if not part.normals_oriented:
-        everything = np.ones(len(points), dtype=bool)
-        return PointDeviations(points, normals, signed, foot, triangle, everything)
 
-    matched = np.einsum("ij,ij->i", normals, cad.triangle_normals[triangle]) > 0.3
+    def faces_same_way(index: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+        agreement = np.einsum("ij,ij->i", normals[index], cad.triangle_normals[triangles])
+        # Without a trusted sign, at least the surface must lie along the same plane.
+        return (agreement if part.normals_oriented else np.abs(agreement)) > 0.3
+
+    matched = faces_same_way(np.arange(len(points)), triangle)
     # On thin walls the closest surface can be the opposite one. The point's own
     # normal tells which side was seen: look for that surface along the normal.
     # A point lying on a surface but facing away just has a bad normal: skip it.
@@ -86,11 +89,7 @@ def measure_points(
         hit_triangle = hit["primitive_ids"].numpy().astype(np.int64)
         valid = np.isfinite(distance) & (distance < 0.05 * cad.diagonal_mm)
         index = np.flatnonzero(valid)
-        facing = (
-            np.einsum("ij,ij->i", normals[wrong[index]], cad.triangle_normals[hit_triangle[index]])
-            > 0.3
-        )
-        index = index[facing]
+        index = index[faces_same_way(wrong[index], hit_triangle[index])]
         fixed = wrong[index]
         # Hitting the matching surface forwards means the point is inside the part.
         signed[fixed] = -direction * distance[index]
@@ -141,6 +140,9 @@ def measure_surface(
         UNCERTAIN,
     )
     margin = max(1.5 * radius, 0.005 * cad.diagonal_mm)
+    near_edge = distance_to_sharp_edges(points, cad) < margin
+    with np.errstate(invalid="ignore"):
+        near_edge &= ~(np.abs(deviation) - uncertainty > config.tolerance_mm + margin)
     return SurfaceDeviations(
         points=points,
         normals=normals,
@@ -148,7 +150,7 @@ def measure_surface(
         deviation_mm=deviation,
         uncertainty_mm=uncertainty,
         state=state,
-        near_edge=distance_to_sharp_edges(points, cad) < margin,
+        near_edge=near_edge,
         spot_area_mm2=spot_area,
         spot_radius_mm=float(radius),
     )

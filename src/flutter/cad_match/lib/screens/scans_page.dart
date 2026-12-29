@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:intl/intl.dart';
+import '../scan_result.dart';
 import '../utils.dart';
 import 'add_scan_page.dart';
 import 'scan_detail_page.dart';
@@ -102,7 +103,14 @@ class _ScansPageState extends State<ScansPage> {
     }
   }
 
-  Map<String, dynamic> _getStatusIconForScan(int status) {
+  Map<String, dynamic> _getStatusIconForScan(int status, Verdict? verdict) {
+    // A finished analysis is not a good part: the verdict decides the icon.
+    if (verdict == Verdict.fail) {
+      return {'icon': Icons.cancel_rounded, 'color': AppColors.error};
+    }
+    if (verdict == Verdict.inconclusive) {
+      return {'icon': Icons.help_rounded, 'color': AppColors.warningText};
+    }
     switch (status) {
       case 2:
         return {'icon': Icons.check_circle_rounded, 'color': AppColors.success};
@@ -352,7 +360,10 @@ class _ScansPageState extends State<ScansPage> {
               final data = scanDoc.data() as Map<String, dynamic>;
               final date = (data['timestamp'] as Timestamp?)?.toDate();
               final status = data['status'] as int? ?? 0;
-              final statusIconData = _getStatusIconForScan(status);
+              final statusIconData = _getStatusIconForScan(
+                status,
+                Verdict.parse(data['verdict']),
+              );
 
               final Map<String, dynamic> scanData = {
                 'scanId': data['scanId'] ?? scanDoc.id,
