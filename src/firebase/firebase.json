@@ -13,7 +13,7 @@
         "firebase-debug.*.log",
         "*.local"
       ],
-      "runtime": "python311"
+      "runtime": "python313"
     }
   ],
   "emulators": {

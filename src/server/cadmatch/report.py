@@ -5,6 +5,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
+from cadmatch.defects import Defect
 from cadmatch.features import FeatureResult, Measurement
 from cadmatch.palette import scale_limit_mm
 from cadmatch.pipeline import InspectionResult
@@ -67,7 +68,7 @@ def build_report(result: InspectionResult, title: str, pictures: list[Picture]) 
         ("Typical range", f"{stats.min_mm:+.2f} to {stats.max_mm:+.2f} mm"),
         ("Surface scanned", f"{stats.coverage_pct:.0f}%"),
         ("Tolerance", f"±{result.config.tolerance_mm:g} mm"),
-        ("RMS deviation", f"{stats.rmse_mm:.2f} mm"),
+        ("Overall size", f"{stats.overall_size_error_pct:+.2f}%"),
         ("Measuring uncertainty", f"±{stats.uncertainty_mm:.2f} mm"),
         ("Points on the part", f"{len(result.scan.points):,}"),
     )
@@ -117,7 +118,7 @@ def _defect_table(result: InspectionResult) -> str:
     if not result.defects:
         return ""
     rows = "".join(
-        f"<tr><td>{index}</td><td>{'Extra' if d.kind == 'excess' else 'Missing'} material</td>"
+        f"<tr><td>{index}</td><td>{_kind(d)}</td>"
         f'<td>{escape(d.where)}</td><td class="n">{d.peak_mm:+.2f} mm</td>'
         f'<td class="n">{d.area_mm2 / 100:.2f} cm²</td></tr>'
         for index, d in enumerate(result.defects, 1)
@@ -126,6 +127,11 @@ def _defect_table(result: InspectionResult) -> str:
         "<h2>Surface defects</h2><table><thead><tr><th>#</th><th>Kind</th><th>Where</th>"
         f'<th class="n">Peak</th><th class="n">Area</th></tr></thead><tbody>{rows}</tbody></table>'
     )
+
+
+def _kind(defect: Defect) -> str:
+    text = "Extra material" if defect.kind == "excess" else "Missing material"
+    return f"{text}, check by eye" if defect.needs_check else text
 
 
 def _feature_table(features: tuple[FeatureResult, ...]) -> str:

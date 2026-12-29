@@ -1,48 +1,74 @@
-from firebase_admin import auth, firestore
+"""Operations on users shared by several functions."""
 
-def create_user_in_firebase(db: firestore.Client, email: str, password: str, level: int, name: str, surname: str):
-    """
-    Funzione helper per creare un utente in Firebase Auth e Firestore.
-    """
-    USERS_PROFILES_COLLECTION_REF = db.collection('users')
+from typing import Any
 
-    # Controllo che l'utente non esista già, che il livello sia compreso tra 0 e SUPERUSER e che nome/cognome/password siano validi
-    if not (0 <= level <= 2):
-        raise ValueError("Invalid user level. Must be between 0 and 2.")
+from firebase_admin import auth, messaging
 
-    if not all([name, surname, password]):
-        raise ValueError("Name, surname and password are required.")
+from _http import HttpError
+from config import ASSIGNABLE_LEVELS, SUPERUSER_LEVEL
 
-    # Controllo che l'email non sia già in uso
-    query_results = USERS_PROFILES_COLLECTION_REF.where(field_path = "email", op_string = "==", value = email).get()
-    if len(query_results) > 0:
-        raise ValueError("Email already in use.")
 
-    # Creazione del nuovo utente in Firebase Authentication
+def create_user(db: Any, email: str, password: str, level: Any, name: str, surname: str) -> str:
+    """Create the login and the profile. Raises ValueError when a value is not valid."""
+    # bool is an int in Python, and JSON `true` would become level 1.
+    if isinstance(level, bool) or level not in ASSIGNABLE_LEVELS:
+        raise ValueError("The authorization level must be 0 or 1.")
+    if not all(isinstance(v, str) and v.strip() for v in (email, password, name, surname)):
+        raise ValueError("Email, password, name and surname are required.")
+    user = auth.create_user(email=email.strip(), password=password, email_verified=True)
     try:
-        user_record = auth.create_user(
-            email=email,
-            password=password,
-            email_verified=True
+        db.collection("users").document(user.uid).set(
+            {
+                "name": name.strip(),
+                "surname": surname.strip(),
+                "email": email.strip(),
+                "level": level,
+                "enabled": True,
+            }
         )
-    except Exception as e:
-        raise e
+    except Exception:
+        # A login without a profile could sign in but do nothing.
+        auth.delete_user(user.uid)
+        raise
+    return user.uid
 
-    # Salvataggio dei Dettagli Utente in Firestore
+
+def managed_user_level(db: Any, uid: str) -> int:
+    """Level of a user that an administrator may act on; superusers are protected."""
+    profile = db.collection("users").document(uid).get().to_dict()
+    if profile is None:
+        raise HttpError(404, "Not Found: User not found.")
+    level = profile.get("level", 0)
+    if level >= SUPERUSER_LEVEL:
+        raise HttpError(403, "Forbidden: Superusers cannot be modified.")
+    return level
+
+
+def notify(db: Any, uid: str, title: str, body: str, data: dict[str, str] | None = None) -> None:
+    """Send a push notification, if the user has a device. Never raises."""
+    reference = db.collection("fcm_tokens").document(uid)
+    token = (reference.get().to_dict() or {}).get("token")
+    if not token:
+        print(f"User {uid} has no device to notify.")
+        return
     try:
-        user_profile_data = {
-            "name": name,
-            "surname": surname,
-            "email": email,
-            "level": level,
-            "enabled": True,
-            "fcm_token": None
-        }
-        USERS_PROFILES_COLLECTION_REF.document(user_record.uid).set(user_profile_data)
-        
-        return user_record
+        messaging.send(
+            messaging.Message(
+                notification=messaging.Notification(title=title, body=body),
+                data=data or {},
+                token=token,
+            )
+        )
+    except messaging.UnregisteredError:
+        reference.delete()
+    except Exception as error:
+        print(f"Notification to {uid} not sent: {error}")
 
-    except Exception as e:
-        # Se Firestore fallisce, cancella l'utente appena creato in Auth
-        auth.delete_user(user_record.uid)
-        raise e
+
+def delete_scan_data(db: Any, bucket: Any, scan_id: str) -> None:
+    """Remove everything derived from a scan, but not the uploaded file itself."""
+    # The dot keeps out scans whose id merely starts with this one.
+    for blob in bucket.list_blobs(prefix=f"comparisons/{scan_id}."):
+        blob.delete()
+    db.collection("stats").document(scan_id).delete()
+    db.collection("scans").document(scan_id).delete()

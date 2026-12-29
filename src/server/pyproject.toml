@@ -19,8 +19,8 @@ cadmatch = "cadmatch.cli:main"
 dev = ["pytest>=8", "pytest-xdist>=3.6", "ruff>=0.14"]
 
 [project.optional-dependencies]
-# Only the Firebase backend needs these; the engine and the studio do not.
-backend = ["firebase-admin>=7", "google-cloud-secret-manager>=2.23", "gunicorn>=23", "requests>=2.32"]
+# Only the Firebase worker needs this; the engine and the studio do not.
+backend = ["firebase-admin>=7"]
 
 [build-system]
 requires = ["hatchling"]

@@ -32,3 +32,11 @@ certificate/
 # IntelliJ IDEA
 .idea/
 appunti cloud functions.txt
+
+# Local inspections, emulator logs and test environments
+cadmatch-mat.pdf
+*-debug.log
+src/firebase/functions/venv/
+.ruff_cache/
+.pytest_cache/
+.DS_Store

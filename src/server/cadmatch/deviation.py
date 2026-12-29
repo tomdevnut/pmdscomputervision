@@ -153,6 +153,29 @@ def measure_surface(
     )
 
 
+def overall_size_error(surface: SurfaceDeviations) -> float:
+    """How much bigger the whole part is than the CAD model, as a fraction.
+
+    A uniform error points to the scale of the scan, or to shrinkage of the
+    material, and not to a local defect.
+    """
+    use = surface.judged
+    if use.sum() < 100:
+        return 0.0
+    points, normals = surface.points[use], surface.normals[use]
+    # Unknowns: growth about the centre, plus the shift the alignment may have absorbed.
+    design = np.column_stack(
+        [np.einsum("ij,ij->i", points - points.mean(axis=0), normals), normals]
+    )
+    deviation = surface.deviation_mm[use]
+    keep = np.ones(len(deviation), dtype=bool)
+    for _ in range(5):
+        solution, *_ = np.linalg.lstsq(design[keep], deviation[keep], rcond=None)
+        residual = np.abs(deviation - design @ solution)
+        keep = residual <= max(3 * 1.4826 * float(np.median(residual[keep])), 1e-6)
+    return float(solution[0])
+
+
 def distance_to_sharp_edges(points: np.ndarray, cad: CadModel) -> np.ndarray:
     """Distance (N,) from each point to the nearest edge bent by more than 30 degrees."""
     samples = _sharp_edge_samples(cad)

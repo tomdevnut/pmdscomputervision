@@ -2,9 +2,33 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow write: if false;
-      allow read: if request.auth != null;
+    // Profile of the caller. Reading it fails, and access is denied, if it does not exist.
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
+    // A disabled user keeps a valid token for up to an hour, so the profile decides.
+    function active() {
+      return request.auth != null && me().enabled == true;
+    }
+    function owns() {
+      return resource.data.user == request.auth.uid;
+    }
+
+    // Every write goes through Cloud Functions or the backend, which skip these rules.
+
+    // People may always read their own profile: that is how an app learns it was disabled.
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || active());
+    }
+    match /steps/{stepId} {
+      allow read: if active();
+    }
+    match /scans/{scanId} {
+      allow read: if active() && (owns() || me().level >= 1);
+    }
+    match /stats/{scanId} {
+      allow read: if active() && (owns() || me().level >= 1);
+    }
+    // Anything else, such as fcm_tokens, is closed to clients.
   }
 }

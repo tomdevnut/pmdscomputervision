@@ -1,19 +1,15 @@
+"""Constants shared by every function."""
+
 import os
 
-# Storage
-BUCKET_NAME: str = os.getenv("FIREBASE_STORAGE_BUCKET", "pmds-project.firebasestorage.app")
+# Set in functions/.env.<project id>; names starting with FIREBASE_ are reserved there.
+BUCKET_NAME: str = os.getenv("STORAGE_BUCKET", "pmds-project.firebasestorage.app")
 
-# BACKEND
-BACKEND_API_KEY_SECRET_NAME = "api-key-backend"
+# User levels: 0 scans parts, 1 also manages CAD models, 2 also manages users and data.
+SUPERUSER_LEVEL: int = 2
+# Superusers are only created by hand in the Firebase console.
+ASSIGNABLE_LEVELS: tuple[int, ...] = (0, 1)
 
-# SERVICE ACCOUNT
-SERVICE_ACCOUNT = "backend-service-account-key"
-
-BACKEND_SERVER_URL = "93.66.235.232:9999"
-
-# Ruoli / Autorizzazioni
-SUPERUSER_ROLE_LEVEL: int = 1
-MANAGE_USERS_MIN_LEVEL: int = 2 
-
-# GCP
-PROJECT_ID = "pmds-project"
+# scans/{id}.status, shared with the backend worker and the apps.
+STATUS_RECEIVED: int = 0
+STATUS_FAILED: int = -1

@@ -2,6 +2,7 @@
 
 import json
 
+import cadquery as cq
 import numpy as np
 import open3d as o3d
 import pytest
@@ -133,3 +134,35 @@ def test_features_of_the_bracket(step_file):
     bosses = [f for f in cad.features if f.kind == "boss"]
     assert [round(b.diameter_mm, 3) for b in bosses] == [22.0]
     assert cad.signed_distance(np.array([[0, -20, 4.0], [0, -20, 10.0]])) == pytest.approx([-4, 2])
+
+
+def test_a_uniform_size_error_is_recognised(bracket, tmp_path):
+    """Like a mat printed at 97%: everything shrinks, and no single defect explains it."""
+    model = build_cad_model(demo.bracket())
+    mesh = o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(model.vertices * 0.97),
+        o3d.utility.Vector3iVector(model.triangles),
+    )
+    path = tmp_path / "small.ply"
+    o3d.io.write_triangle_mesh(str(path), mesh)
+    result = inspect_against(bracket, path, PHOTOS)
+    assert result.statistics.overall_size_error_pct == pytest.approx(-3, abs=0.3)
+    assert any("mat was printed at 100%" in warning for warning in result.warnings)
+
+
+def test_a_film_across_a_hole_needs_a_person(bracket, tmp_path):
+    """The typical artefact of photogrammetry must not reject a good part by itself."""
+    # The top quarter of the flange hole (Ø12 at x=20, z=38) is closed.
+    hole = cq.Workplane("XZ", origin=(20, 35, 38)).circle(6).extrude(8)
+    film = hole.intersect(cq.Workplane("XY").box(20, 20, 10).translate((20, 31, 46)))
+    model = build_cad_model(demo.bracket().fuse(film.val()))
+    mesh = o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(model.vertices), o3d.utility.Vector3iVector(model.triangles)
+    )
+    path = tmp_path / "film.ply"
+    o3d.io.write_triangle_mesh(str(path), mesh)
+    result = inspect_against(bracket, path, PHOTOS)
+    assert result.verdict == "inconclusive", result.reasons
+    assert any("Hole 1 looks partly closed" in reason for reason in result.reasons)
+    strict = InspectionConfig(tolerance_mm=1.0, source="structured_light")
+    assert inspect_against(bracket, path, strict).verdict == "fail"

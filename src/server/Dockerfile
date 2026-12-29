@@ -1,34 +1,23 @@
-# Usa un'immagine base di Python
 FROM python:3.12-slim
 
-# Installa le dipendenze di sistema necessarie per OpenCV, CadQuery e librerie di computer vision
-RUN apt-get update && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends \
-    libgl1 \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender1 \
-    libgomp1 \
-    libglu1-mesa \
-    libxi6 \
-    libxmu6 \
-    ffmpeg \
-    && apt-get clean \
+# Shared libraries that Open3D and the CAD kernel load at runtime.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libegl1 libgl1 libglib2.0-0 libgomp1 libusb-1.0-0 libx11-6 libxext6 libxrender1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Imposta la directory di lavoro all'interno del container
-WORKDIR /app
+COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /bin/uv
+WORKDIR /srv
+ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PATH="/srv/.venv/bin:$PATH"
 
-# Copia i requisiti e installali
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Dependencies first: they change rarely and take minutes to install.
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --extra backend --no-install-project
+COPY cadmatch cadmatch
+COPY app app
+RUN uv sync --frozen --no-dev --extra backend
 
-# Copia il resto del codice sorgente nella directory di lavoro
-COPY . .
-
-# Espone la porta su cui l'app sarà in ascolto
-EXPOSE 5000
-
-# Comando per avviare l'applicazione
-CMD ["gunicorn", "--bind", "0.0.0.0:9999", "app:app"]
+RUN useradd --system --create-home worker
+USER worker
+HEALTHCHECK --interval=60s --timeout=10s --start-period=90s CMD ["python", "-m", "app.health"]
+CMD ["python", "-m", "app.worker"]

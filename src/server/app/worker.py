@@ -1,203 +1,138 @@
-import os
+"""Take a scan, inspect it, publish the result, repeat."""
+
+import logging
+import signal
 import tempfile
-import requests
-from firebase_admin import firestore, storage
-import cadquery as cq
-import numpy as np
-import open3d as o3d
-from app.pipeline import config
-from app.pipeline import preprocess
-from app.pipeline import registration
-from app.pipeline import analysis
-from flask import current_app as app
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
-def pipeline_worker(scan_url, step_url, scan_id):
-    """
-    Main pipeline worker function.
-    Downloads files, processes them, uploads results, and updates Firestore.
-    """
-    scan_filename = None
-    step_filename = None
-    temp_dir = None
-    
+import firebase_admin
+
+from app.repository import Repository, ScanJob
+from app.settings import Settings
+from cadmatch import artifacts, pipeline
+from cadmatch.config import InspectionConfig
+from cadmatch.errors import InspectionError
+
+logger = logging.getLogger(__name__)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = Settings.from_environment()
+    firebase_admin.initialize_app(
+        options={"projectId": settings.project_id, "storageBucket": settings.bucket}
+    )
+    stop, wake = threading.Event(), threading.Event()
+
+    def request_stop(*_: object) -> None:
+        logger.info("Stopping after the current scan")
+        stop.set()
+        wake.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    run(Repository(settings), settings, stop, wake)
+
+
+def run(
+    repository: Repository, settings: Settings, stop: threading.Event, wake: threading.Event
+) -> None:
+    unsubscribe = repository.watch(wake.set)
+    logger.info("Worker %s is waiting for scans", settings.worker_name)
     try:
-        db = firestore.client()
-        scan_ref = db.collection('scans').document(scan_id)
-        scan_ref.update({'status': 1, 'progress': 0})
-
-        # Create a temporary directory for this scan
-        temp_dir = tempfile.mkdtemp(prefix=f"scan_{scan_id}_")
-        app.logger.info(f"Temporary directory created: {temp_dir}")
-        
-        # Download scan file
-        scan_filename = os.path.join(temp_dir, "scan.ply")
-        app.logger.info(f"Downloading scan from {scan_url}")
-        _download_file(scan_url, scan_filename)
-        app.logger.info(f"Scan downloaded to {scan_filename}")
-
-        # Download step file
-        step_filename = os.path.join(temp_dir, "step.step")
-        app.logger.info(f"Downloading step from {step_url}")
-        _download_file(step_url, step_filename)
-        
-        scan_ref.update({'progress': 10})
-        
-        # Convert step to ply
-        step_ply_filename = os.path.join(temp_dir, "step.ply")
-        _convert_step_to_ply(step_filename, step_ply_filename, tolerance=config.TOLERANCE)
-        
-        scan_ref.update({'progress': 20})
-        
-        # --------------------------------------------------------------------
-        # --- BEGINNING OF MAIN PROCESSING LOGIC ---
-        # --------------------------------------------------------------------
-
-        app.logger.info("Loading point clouds with Open3D...")
-        target_pcd = o3d.io.read_point_cloud(step_ply_filename)
-        source_pcd = o3d.io.read_point_cloud(scan_filename)
-        
-        # 1. Preprocessing
-        app.logger.info("Starting preprocessing...")
-        source_cleaned = preprocess.segment_and_clean(
-            source_pcd,
-            config.PLANE_DISTANCE_THRESHOLD,
-            config.OUTLIER_NB_NEIGHBORS,
-            config.OUTLIER_STD_RATIO
-        )
-        scan_ref.update({'progress': 40})
-
-        # 2. Global Registration
-        app.logger.info("Starting global registration...")
-        initial_transform = registration.run_global_registration(
-            source_cleaned, 
-            target_pcd, 
-            config.VOXEL_SIZE_FEATURES
-        )
-        scan_ref.update({'progress': 60})
-
-        # 3. Local Registration (ICP)
-        app.logger.info("Refining with ICP...")
-        final_transform = registration.refine_with_icp(
-            source_cleaned,
-            target_pcd,
-            initial_transform,
-            config.ICP_THRESHOLD
-        )
-        scan_ref.update({'progress': 80})
-
-        # 4. Analysis and metrics calculation
-        app.logger.info("Calculating metrics...")
-        heatmap_pcd, metrics = analysis.calculate_metrics(
-            source_cleaned,
-            target_pcd,
-            final_transform,
-            config.ANALYSIS_TOLERANCE_METERS # Pass the tolerance from the config file
-        )
-        app.logger.info(f"Calculated metrics: {metrics}")
-
-        # 5. Save the result and prepare for upload
-        app.logger.info("Saving heatmap file...")
-        heatmap_ply_path = os.path.join(temp_dir, "heatmap_scan.ply")
-        o3d.io.write_point_cloud(heatmap_ply_path, heatmap_pcd)
-        
-        scan_ref.update({'progress': 90})
-
-        # Upload heatmap file to Firebase Storage
-        bucket = storage.bucket()
-        heatmap_blob = bucket.blob(f"comparisons/{scan_id}.ply")
-        heatmap_blob.upload_from_filename(heatmap_ply_path)
-
-        # Update the 'stats' document in Firestore with the new metrics
-        stats_doc_ref = db.collection('stats').document(scan_id)
-        stats_doc_ref.set({
-            'std_deviation': metrics['std_deviation'],
-            'min_deviation': metrics['min_deviation'],
-            'max_deviation': metrics['max_deviation'],
-            'avg_deviation': metrics['avg_deviation'],
-            'accuracy': metrics['accuracy_rmse'],
-            'ppwt': metrics['percentage_of_points_within_tolerance'],
-        })
-        
-        # --------------------------------------------------------------------
-        # --- END OF MAIN PROCESSING LOGIC ---
-        # --------------------------------------------------------------------
-
-        app.logger.info(f"Pipeline completed for scan_id: {scan_id}")
-
-        scan_ref.update({'status': 2, 'progress': 100})
-        
-    except Exception as e:
-        app.logger.error(f"Error in pipeline for scan_id {scan_id}: {e}")
-        try:
-            db = firestore.client()
-            scan_ref = db.collection('scans').document(scan_id)
-            scan_ref.update({'status': -1})
-        except Exception as db_error:
-            app.logger.error(f"Failed to update Firestore with error status: {db_error}")
-        
-        # Re-raise the exception so queue_manager can handle retry
-        raise
-        
+        while not stop.is_set():
+            settings.heartbeat_file.touch()
+            # Cleared before looking, so a scan that arrives meanwhile is not missed.
+            wake.clear()
+            try:
+                job = repository.claim_next()
+            except Exception:
+                logger.exception("Firestore is not reachable")
+                job = None
+            if job is None:
+                wake.wait(settings.poll_seconds)
+            else:
+                process(repository, settings, job)
     finally:
-        # Clean up temporary files
-        app.logger.info(f"Cleaning up temporary files for scan_id: {scan_id}")
-        if temp_dir and os.path.exists(temp_dir):
-            import shutil
-            shutil.rmtree(temp_dir)
+        unsubscribe()
 
 
-def _download_file(url, destination_path):
-    """
-    Download a file from a URL (Firebase Storage signed URL)
-    """
-    response = requests.get(url, stream=True)
-    response.raise_for_status()
-    
-    with open(destination_path, 'wb') as f:
-        for chunk in response.iter_content(chunk_size=8192):
-            f.write(chunk)
-
-
-def _convert_step_to_ply(step_path, ply_output_path, tolerance=0.01):
-    """
-    Convert a STEP file to PLY format using CadQuery
-    
-    Args:
-        step_path: Path to input STEP file
-        ply_output_path: Path to output PLY file
-        tolerance: Meshing tolerance (smaller = more detailed, default 0.01mm)
-    """
+def process(repository: Repository, settings: Settings, job: ScanJob) -> None:
+    started = time.monotonic()
+    logger.info("Scan %s: started", job.scan_id)
     try:
-        # Import the STEP file
-        result = cq.importers.importStep(step_path)
-        
-        # Generate mesh with specified tolerance
-        # The tolerance controls mesh density
-        mesh_data = result.val().tessellate(tolerance)
-        vertices, faces = mesh_data[0], mesh_data[1]
-        
-        # Write PLY file
-        with open(ply_output_path, 'w') as f:
-            # Write header
-            f.write("ply\n")
-            f.write("format ascii 1.0\n")
-            f.write(f"element vertex {len(vertices)}\n")
-            f.write("property float x\n")
-            f.write("property float y\n")
-            f.write("property float z\n")
-            f.write(f"element face {len(faces)}\n")
-            f.write("property list uchar int vertex_indices\n")
-            f.write("end_header\n")
-            
-            # Write vertices
-            for vertex in vertices:
-                f.write(f"{vertex[0]} {vertex[1]} {vertex[2]}\n")
-            
-            # Write faces
-            for face in faces:
-                f.write(f"3 {face[0]} {face[1]} {face[2]}\n")
+        with (
+            _keep_alive(repository, settings, job),
+            tempfile.TemporaryDirectory(prefix=f"scan_{job.scan_id}_") as name,
+        ):
+            folder = Path(name)
+            repository.report_progress(job, 2, "Downloading the files")
+            step, scan = repository.download(job, folder)
+            result = pipeline.inspect(
+                step, scan, config_for(job),
+                lambda percent, stage: repository.report_progress(job, percent, stage),
+            )  # fmt: skip
+            repository.report_progress(job, 90, "Drawing the report")
+            artifacts.write_all(result, folder, job.name)
+            repository.save_result(job, result, folder)
+        logger.info(
+            "Scan %s: %s in %.0f s", job.scan_id, result.verdict, time.monotonic() - started
+        )
+    except InspectionError as error:
+        logger.warning("Scan %s: %s", job.scan_id, error.code)
+        _fail(repository, job, error.message)
+    except FileNotFoundError as error:
+        logger.warning("Scan %s: %s is missing", job.scan_id, error)
+        _fail(repository, job, "The scan or its CAD model has been deleted.")
+    except Exception:
+        logger.exception("Scan %s: crashed", job.scan_id)
+        _fail(repository, job, "The analysis failed for an internal error. Try again later.")
 
-        app.logger.info(f"STEP successfully converted to PLY with {len(vertices)} vertices and {len(faces)} faces")
 
-    except Exception as e:
-        raise Exception(f"Error converting STEP to PLY: {e}")
+def config_for(job: ScanJob) -> InspectionConfig:
+    """Settings chosen when the CAD model and the scan were uploaded."""
+    values = {"tolerance_mm": job.tolerance_mm, "source": job.source, "scan_units": job.units}
+    try:
+        return InspectionConfig.from_mapping({k: v for k, v in values.items() if v is not None})
+    except (TypeError, ValueError) as error:
+        raise InspectionError(
+            "bad_settings", f"The scan settings are not valid: {error}"
+        ) from error
+
+
+def _fail(repository: Repository, job: ScanJob, message: str) -> None:
+    try:
+        repository.save_failure(job, message)
+    except Exception:
+        # The scan was deleted meanwhile, or Firestore is down and the lease will expire.
+        logger.exception("Scan %s: could not save the failure", job.scan_id)
+
+
+@contextmanager
+def _keep_alive(repository: Repository, settings: Settings, job: ScanJob) -> Iterator[None]:
+    """Renew the lease while the inspection computes, so nobody else takes the scan."""
+    finished = threading.Event()
+
+    def renew() -> None:
+        while not finished.wait(settings.lease_seconds / 3):
+            settings.heartbeat_file.touch()
+            try:
+                repository.renew_lease(job)
+            except Exception:
+                logger.warning("Scan %s: lease not renewed", job.scan_id)
+
+    thread = threading.Thread(target=renew, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        finished.set()
+        thread.join()
+
+
+if __name__ == "__main__":
+    main()

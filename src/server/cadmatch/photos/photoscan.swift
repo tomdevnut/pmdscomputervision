@@ -180,7 +180,7 @@ func reconstruct(photos: URL, output: URL, detail: String, sequential: Bool) asy
     guard PhotogrammetrySession.isSupported else {
         throw Failure(description: "this Mac cannot run photogrammetry")
     }
-    let model = output.appendingPathComponent("model")
+    let model = output.appendingPathComponent("model", isDirectory: true)
     try FileManager.default.createDirectory(at: model, withIntermediateDirectories: true)
     var configuration = PhotogrammetrySession.Configuration()
     configuration.sampleOrdering = sequential ? .sequential : .unordered

@@ -1,7 +1,2 @@
-# Dipendenze per Firebase Functions
-firebase-functions
-firebase-admin
-
-# Dipendenze usate nelle funzioni
-requests
-google-cloud-secret-manager
+firebase-functions>=0.4,<1
+firebase-admin>=7,<8

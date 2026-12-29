@@ -1,10 +1,12 @@
 import requests
 
+
 def test_clean_scans_unauthorized(get_base_url):
     """Tests that the function requires authentication."""
     url = f"{get_base_url}/clean_scans"
     response = requests.post(url, json={})
     assert response.status_code == 401
+
 
 def test_clean_scans_success_as_admin(create_user_in_emulator, get_firebase_id_token, get_base_url):
     """
@@ -16,7 +18,9 @@ def test_clean_scans_success_as_admin(create_user_in_emulator, get_firebase_id_t
     # 1. Setup: Create an admin user
     admin_email = "admin_cleaner@test.com"
     admin_pass = "password"
-    create_user_in_emulator(uid="admin_cleaner_001", email=admin_email, password=admin_pass, level=2)
+    create_user_in_emulator(
+        uid="admin_cleaner_001", email=admin_email, password=admin_pass, level=2
+    )
 
     # 2. Get admin's token
     admin_token = get_firebase_id_token(admin_email, admin_pass)

@@ -3,6 +3,7 @@
 import logging
 import queue
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from cadmatch import artifacts, pipeline
@@ -59,6 +60,7 @@ class JobRunner:
             if _are_photos(files):
                 # Reconstruction takes most of the time: give it most of the bar.
                 scan = reconstruct(files, folder, lambda p, s: progress(round(p * 0.7), s)).model
+                config = replace(config, scan_units="mm")
                 offset, share = 70, 0.3
             else:
                 scan, offset, share = files[0], 0, 1.0

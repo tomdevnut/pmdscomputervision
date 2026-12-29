@@ -1,0 +1,8 @@
+# The engine and the worker have their own settings in src/server/pyproject.toml.
+line-length = 100
+target-version = "py313"
+src = ["src/firebase/functions", "src/firebase/tests"]
+extend-exclude = ["research"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

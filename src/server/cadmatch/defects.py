@@ -1,6 +1,6 @@
 """Group out-of-tolerance spots into defects a person can go and look at."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -9,7 +9,9 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from cadmatch.cad import CadModel
+from cadmatch.config import CaptureSource
 from cadmatch.deviation import OUT_OF_TOLERANCE, SurfaceDeviations
+from cadmatch.features import FeatureResult
 
 # Smaller patches are left out: they are more often scan artefacts than defects.
 MIN_SPOTS = 6
@@ -23,6 +25,8 @@ class Defect:
     area_mm2: float
     position: tuple[float, float, float]
     where: str
+    # The scanner may have invented it: a person has to look before rejecting the part.
+    needs_check: bool = False
 
 
 def find_defects(surface: SurfaceDeviations, cad: CadModel) -> list[Defect]:
@@ -64,3 +68,19 @@ def find_defects(surface: SurfaceDeviations, cad: CadModel) -> list[Defect]:
             )
         )
     return sorted(defects, key=lambda d: -abs(d.peak_mm) * d.area_mm2)
+
+
+def flag_scanner_artefacts(
+    defects: list[Defect], features: list[FeatureResult], source: CaptureSource
+) -> list[Defect]:
+    """Photogrammetry often stretches a film across through holes that are really open.
+
+    If the wall of the hole measures right, extra material inside it proves nothing.
+    """
+    if source != "photogrammetry":
+        return defects
+    sound_holes = {f.name for f in features if f.kind == "hole" and f.status in ("ok", "uncertain")}
+    return [
+        replace(d, needs_check=True) if d.kind == "excess" and d.where in sound_holes else d
+        for d in defects
+    ]

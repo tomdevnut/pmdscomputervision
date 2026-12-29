@@ -1,30 +1,16 @@
-version: '3.8'
-
-# File di configurazione per l'ambiente di produzione
-# Per buildare: docker compose -f docker-compose.prod.yml up -d
-
+# Production: docker compose -f docker-compose.prod.yml up -d --build
+# The worker only makes outgoing connections, so no port needs to be opened.
+# To process more scans at the same time, add --scale worker=3.
 services:
-  backend:
+  worker:
     build: .
-    image: pmds-backend-prod:latest
+    image: cadmatch-worker:latest
     restart: always
-    ports:
-      - "9999:9999"
     environment:
-      # TODO: Env file per le variabili globali
-      - GCP_PROJECT_ID=pmds-project
-      - USE_SECRET_MANAGER=true
-      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/gcp_credentials.json
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:-pmds-project}
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/gcp_credentials.json
     volumes:
-      # TODO: Cambiare con il path corretto del file delle credenziali di GCP in produzione
-      - /etc/pmds/secrets/gcp_credentials.json:/secrets/gcp_credentials.json:ro
-      - /var/log/pmds/backend:/app/logs:rw
-      # TODO: inserire path corretto
-      # TODO: GPU?
-    # TODO: healthcheck
-    healthcheck:
-      test: curl --fail http://localhost:9999/ || exit 1
-      interval: 40s
-      timeout: 30s
-      retries: 3
-      start_period: 60s
+      - ${GCP_CREDENTIALS_FILE:-/etc/pmds/secrets/gcp_credentials.json}:/secrets/gcp_credentials.json:ro
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }

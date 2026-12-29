@@ -1,13 +1,9 @@
-version: '3.8'
-
+# Development: uses the Google account of whoever runs it
+# (gcloud auth application-default login).
 services:
-  backend:
+  worker:
     build: .
-    restart: always
-    ports:
-      - "9999:9999"
     environment:
-      - GCP_PROJECT_ID=pmds-project
-      - USE_SECRET_MANAGER=true
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:-pmds-project}
     volumes:
-      - ~/.config/gcloud:/root/.config/gcloud:ro
+      - ~/.config/gcloud:/home/worker/.config/gcloud:ro

@@ -103,7 +103,8 @@ def _run_inspect(options: argparse.Namespace) -> int:
     try:
         config = InspectionConfig(
             tolerance_mm=options.tolerance,
-            scan_units=options.units,
+            # Reconstructions are already in millimetres, thanks to the mat.
+            scan_units="mm" if photos else options.units,
             source=options.source or ("photogrammetry" if photos else "unknown"),
             sensor_accuracy_mm=options.accuracy,
         )

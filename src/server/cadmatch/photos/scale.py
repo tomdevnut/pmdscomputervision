@@ -30,8 +30,6 @@ class Similarity:
     translation: np.ndarray  # (3,)
     # How well the two sets of camera positions agree.
     error_mm: float
-    # 95 % uncertainty of the scale, as a fraction of it.
-    scale_uncertainty: float
 
     def apply(self, points: np.ndarray) -> np.ndarray:
         return self.scale * points @ self.rotation.T + self.translation
@@ -133,8 +131,7 @@ def fit_similarity(source: np.ndarray, target: np.ndarray) -> Similarity:
             "The pictures do not agree on the size of the part. Keep the part still on the mat, "
             "keep the mat flat, and move around them slowly.",
         )
-    per_axis = rms / np.sqrt(3)
-    return Similarity(scale, rotation, translation, rms, 1.96 * per_axis / spread)
+    return Similarity(scale, rotation, translation, rms)
 
 
 def _umeyama(source: np.ndarray, target: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

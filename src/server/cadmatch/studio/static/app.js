@@ -299,8 +299,8 @@ function resultPanel(inspection, viewer) {
   const facts = [
     ['Surface within tolerance', `${s.conformity_pct.toFixed(1)}%`],
     ['Surface scanned', `${s.coverage_pct.toFixed(0)}%`],
-    ['Average deviation', `${signed(s.mean_mm)} mm`],
     ['Typical range', `${signed(s.min_mm)} to ${signed(s.max_mm)}`],
+    ['Overall size', `${signed(s.overall_size_error_pct)}%`],
     ['Tolerance', `±${summary.settings.tolerance_mm} mm`],
     ['Uncertainty', `±${s.uncertainty_mm.toFixed(2)} mm`],
   ];
@@ -316,8 +316,8 @@ function resultPanel(inspection, viewer) {
     el('dl', { class: 'facts' }, facts.map(([name, value]) => el('div', {}, el('dt', {}, name), el('dd', {}, value)))),
     summary.defects.length ? el('div', {}, el('h3', {}, 'Surface defects'), el('div', { class: 'rows' },
       summary.defects.map((d, index) => el('button', { type: 'button', class: 'row', onclick: () => viewer.focus(d.position) },
-        el('b', {}, `${index + 1}. ${d.kind === 'excess' ? 'Extra' : 'Missing'} material`), el('span', { class: 'fail' }, `${signed(d.peak_mm)} mm`),
-        el('small', {}, `${(d.area_mm2 / 100).toFixed(1)} cm² on ${d.where}`))))) : null,
+        el('b', {}, `${index + 1}. ${d.kind === 'excess' ? 'Extra' : 'Missing'} material`), el('span', { class: d.needs_check ? 'inconclusive' : 'fail' }, `${signed(d.peak_mm)} mm`),
+        el('small', {}, `${(d.area_mm2 / 100).toFixed(1)} cm² on ${d.where}${d.needs_check ? ', check by eye' : ''}`))))) : null,
     el('div', {}, el('h3', {}, 'Holes, bosses and planes'), el('div', { class: 'rows' },
       summary.features.map((feature) => featureRow(feature, viewer)))),
     el('div', {}, el('h3', {}, 'Files'), el('div', { class: 'actions', style: 'margin-top:8px' },

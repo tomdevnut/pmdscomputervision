@@ -14,6 +14,7 @@ MESH_SUFFIXES = {".obj", ".stl", ".glb", ".gltf", ".off"}
 CLOUD_SUFFIXES = {".xyz", ".xyzn", ".xyzrgb", ".pcd", ".pts"}
 SCAN_SUFFIXES = {".ply"} | MESH_SUFFIXES | CLOUD_SUFFIXES
 MIN_POINTS = 500
+MAX_MESH_SAMPLES = 3_000_000
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,19 @@ class Scan:
 
 def load_scan(path: Path, cad_diagonal_mm: float, config: InspectionConfig) -> Scan:
     """Load a point cloud or mesh and bring it to millimetres."""
-    points, normals = _read(path, config)
+    suffix = path.suffix.lower()
+    if suffix not in SCAN_SUFFIXES:
+        supported = ", ".join(sorted(SCAN_SUFFIXES))
+        raise InspectionError(
+            "scan_unsupported", f"Unsupported scan format {suffix!r}. Use one of: {supported}."
+        )
+    mesh = _read_mesh(path)
+    if mesh is not None:
+        units, guessed = _units(path, np.asarray(mesh.vertices), cad_diagonal_mm, config)
+        points, normals = _sample_mesh(mesh, UNIT_TO_MM[units], cad_diagonal_mm, config.seed)
+        return Scan(points, normals, units, guessed)
+
+    points, normals = _read_cloud(path)
     finite = np.isfinite(points).all(axis=1)
     points = points[finite]
     normals = normals[finite] if normals is not None else None
@@ -38,13 +51,20 @@ def load_scan(path: Path, cad_diagonal_mm: float, config: InspectionConfig) -> S
             "scan_too_small",
             f"The scan has only {len(points)} valid points; at least {MIN_POINTS} are needed.",
         )
-
-    units, guessed = config.scan_units, False
-    if units == "auto":
-        declared = _declared_units(path)
-        guessed = declared is None
-        units = declared or guess_units(points, cad_diagonal_mm)
+    units, guessed = _units(path, points, cad_diagonal_mm, config)
     return Scan(points * UNIT_TO_MM[units], normals, units, guessed)
+
+
+def _units(
+    path: Path, points: np.ndarray, cad_diagonal_mm: float, config: InspectionConfig
+) -> tuple[str, bool]:
+    """Unit of the file, and whether it had to be guessed."""
+    if config.scan_units != "auto":
+        return config.scan_units, False
+    declared = _declared_units(path)
+    if declared is not None:
+        return declared, False
+    return guess_units(points, cad_diagonal_mm), True
 
 
 def guess_units(points: np.ndarray, cad_diagonal_mm: float) -> str:
@@ -67,17 +87,15 @@ def guess_units(points: np.ndarray, cad_diagonal_mm: float) -> str:
     )
 
 
-def _read(path: Path, config: InspectionConfig) -> tuple[np.ndarray, np.ndarray | None]:
+def _read_mesh(path: Path) -> o3d.geometry.TriangleMesh | None:
     suffix = path.suffix.lower()
-    if suffix not in SCAN_SUFFIXES:
-        supported = ", ".join(sorted(SCAN_SUFFIXES))
-        raise InspectionError(
-            "scan_unsupported", f"Unsupported scan format {suffix!r}. Use one of: {supported}."
-        )
-    if suffix in MESH_SUFFIXES or (suffix == ".ply" and _ply_has_faces(path)):
-        mesh = o3d.io.read_triangle_mesh(str(path))
-        if len(mesh.triangles) > 0:
-            return _sample_mesh(mesh, config)
+    if suffix not in MESH_SUFFIXES and not (suffix == ".ply" and _ply_has_faces(path)):
+        return None
+    mesh = o3d.io.read_triangle_mesh(str(path))
+    return mesh if len(mesh.triangles) > 0 else None
+
+
+def _read_cloud(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
     cloud = o3d.io.read_point_cloud(str(path))
     normals = np.asarray(cloud.normals) if cloud.has_normals() else None
     if normals is not None:
@@ -87,12 +105,19 @@ def _read(path: Path, config: InspectionConfig) -> tuple[np.ndarray, np.ndarray 
 
 
 def _sample_mesh(
-    mesh: o3d.geometry.TriangleMesh, config: InspectionConfig
+    mesh: o3d.geometry.TriangleMesh, to_mm: float, cad_diagonal_mm: float, seed: int
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Vertices alone would skip flat areas, where meshes have few of them."""
+    """Vertices alone would skip flat areas, where meshes have few of them.
+
+    The density follows the size of the part, not of the mesh, because the mesh
+    often holds a whole table around it.
+    """
+    mesh.scale(to_mm, center=(0, 0, 0))
     mesh.compute_triangle_normals()
-    o3d.utility.random.seed(config.seed)
-    cloud = mesh.sample_points_uniformly(config.max_scan_points // 2, use_triangle_normal=True)
+    wanted = 2 * mesh.get_surface_area() / (cad_diagonal_mm / 300) ** 2
+    count = int(np.clip(wanted, 100_000, MAX_MESH_SAMPLES))
+    o3d.utility.random.seed(seed)
+    cloud = mesh.sample_points_uniformly(count, use_triangle_normal=True)
     return np.asarray(cloud.points).copy(), np.asarray(cloud.normals).copy()
 
 

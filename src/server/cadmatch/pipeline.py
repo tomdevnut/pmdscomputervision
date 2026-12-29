@@ -12,13 +12,14 @@ import open3d as o3d
 from cadmatch import __version__
 from cadmatch.cad import CadModel, load_step
 from cadmatch.config import InspectionConfig
-from cadmatch.defects import Defect, find_defects
+from cadmatch.defects import Defect, find_defects, flag_scanner_artefacts
 from cadmatch.deviation import (
     IN_TOLERANCE,
     PointDeviations,
     SurfaceDeviations,
     measure_points,
     measure_surface,
+    overall_size_error,
 )
 from cadmatch.features import FeatureResult, measure_features
 from cadmatch.registration import Registration, register
@@ -50,6 +51,8 @@ class Statistics:
     max_mm: float
     coverage_pct: float
     uncertainty_mm: float
+    # How much bigger (+) or smaller (-) the whole part is, in percent.
+    overall_size_error_pct: float
 
 
 @dataclass(frozen=True)
@@ -124,7 +127,7 @@ def inspect_against(
         surface = measure_surface(points, part, cad, config)
         progress(80, "Checking holes and planes")
         features = measure_features(points, part, cad, config)
-        defects = find_defects(surface, cad)
+        defects = flag_scanner_artefacts(find_defects(surface, cad), features, config.source)
 
     warnings = []
     if scan.units_were_guessed:
@@ -136,12 +139,21 @@ def inspect_against(
             "The part looks the same in more than one orientation, so a defect may be "
             "reported on its mirror location."
         )
+    statistics = _statistics(points, surface, config)
+    size_error = statistics.overall_size_error_pct
+    # Below this, the scanner's own error could explain the difference.
+    if abs(size_error) / 100 * cad.diagonal_mm > max(2 * config.accuracy_mm, 0.5):
+        warnings.append(
+            f"The whole part measures {abs(size_error):.1f}% "
+            f"{'bigger' if size_error > 0 else 'smaller'} than drawn. If photos were used, "
+            "check with a ruler that the mat was printed at 100% scale."
+        )
     verdict, reasons = _decide(surface, features, defects, config)
     logger.info("Inspection finished: %s", verdict)
     return InspectionResult(
         verdict=verdict,
         reasons=tuple(reasons),
-        statistics=_statistics(points, surface, config),
+        statistics=statistics,
         features=tuple(features),
         defects=tuple(defects),
         warnings=tuple(warnings),
@@ -168,6 +180,8 @@ def _decide(
         if feature.status in ("out", "missing")
     ]
     for defect in defects:
+        if defect.needs_check:
+            continue
         what = "Extra material" if defect.kind == "excess" else "Missing material"
         failures.append(
             f"{what} up to {abs(defect.peak_mm):.2f} mm over {defect.area_mm2 / 100:.1f} cm² "
@@ -195,6 +209,11 @@ def _decide(
     unclear = [f.name for f in features if f.status == "uncertain"]
     if unclear:
         doubts.append(f"Too close to the limit to call: {', '.join(unclear)}.")
+    for name in dict.fromkeys(defect.where for defect in defects if defect.needs_check):
+        doubts.append(
+            f"{name} looks partly closed. Photos often show a film across holes that are open: "
+            "check it by eye."
+        )
     if doubts:
         return "inconclusive", doubts
     return "pass", [f"Everything that was scanned is within ±{config.tolerance_mm:g} mm."]
@@ -216,4 +235,5 @@ def _statistics(
         max_mm=float(np.percentile(deviation, 99)),
         coverage_pct=float(surface.seen.mean() * 100),
         uncertainty_mm=float(np.median(surface.uncertainty_mm[judged])),
+        overall_size_error_pct=overall_size_error(surface) * 100,
     )
