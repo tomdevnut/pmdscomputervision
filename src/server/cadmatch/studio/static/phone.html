@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Film the part</title>
+  <style>
+    :root { font: 17px/1.5 -apple-system, Roboto, sans-serif; color: #1a2321; background: #f1f3f0; color-scheme: light; }
+    body { margin: 0 auto; max-width: 480px; padding: 28px 20px calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 20px; }
+    h1 { font-size: 26px; line-height: 1.2; margin: 0; }
+    ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+    label, button { display: block; width: 100%; text-align: center; font: inherit; font-weight: 600; padding: 15px; border-radius: 8px; border: 1px solid #1d4f91; }
+    label { background: #fff; color: #1d4f91; }
+    button { background: #1d4f91; color: #fff; }
+    button:disabled { opacity: .45; }
+    input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    input:focus-visible + label { outline: 3px solid #c9541f; }
+    progress { width: 100%; height: 12px; accent-color: #1d4f91; }
+    [role=alert] { color: #a5261f; font-weight: 600; margin: 0; }
+    p { margin: 0; }
+  </style>
+</head>
+<body>
+  <h1>Film the part</h1>
+  <ol>
+    <li>Put the part in the middle of the printed mat. Do not move it again.</li>
+    <li>Film a slow full turn around it from the side, then another one from above.</li>
+    <li>Keep the part and the markers around it in the picture. Avoid shiny reflections.</li>
+  </ol>
+  <div><input id="video" type="file" accept="video/*" capture="environment"><label for="video">Record a video</label></div>
+  <div><input id="library" type="file" accept="image/*,video/*" multiple><label for="library">Choose photos or a video</label></div>
+  <p id="chosen">Nothing chosen yet.</p>
+  <button id="send" type="button" disabled>Send to the computer</button>
+  <progress id="progress" max="100" value="0" hidden></progress>
+  <p id="alert" role="alert"></p>
+  <script>
+    const id = location.pathname.split('/').pop();
+    const $ = (name) => document.getElementById(name);
+    let files = [];
+    for (const input of [$('video'), $('library')]) {
+      input.addEventListener('change', () => {
+        files = [...input.files];
+        const size = files.reduce((sum, file) => sum + file.size, 0) / 1e6;
+        $('chosen').textContent = files.length ? `${files.length} ready to send (${size.toFixed(0)} MB).` : 'Nothing chosen yet.';
+        $('send').disabled = !files.length;
+      });
+    }
+    // XMLHttpRequest, because fetch cannot report upload progress.
+    const post = (form, onProgress) => new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('POST', `/api/inspections/${id}/photos`);
+      request.upload.onprogress = (event) => onProgress(event.loaded / event.total);
+      request.onerror = () => reject(new Error('The connection dropped. Stay on the same Wi-Fi and try again.'));
+      request.onload = () => {
+        if (request.status < 300) return resolve();
+        let message = 'Upload failed.';
+        try { message = JSON.parse(request.responseText).error; } catch { /* keep the generic text */ }
+        reject(new Error(message));
+      };
+      request.send(form);
+    });
+    $('send').addEventListener('click', async () => {
+      $('send').disabled = true;
+      $('alert').textContent = '';
+      $('progress').hidden = false;
+      try {
+        while (files.length) {
+          const batch = files.slice(0, 8);
+          const form = new FormData();
+          batch.forEach((file) => form.append('files', file));
+          form.append('finished', String(files.length === batch.length));
+          await post(form, (fraction) => { $('progress').value = 100 * fraction; });
+          // What was sent stays sent, so a retry continues from here.
+          files = files.slice(batch.length);
+        }
+        document.body.innerHTML = '<h1>Sent</h1><p>Follow the inspection on the computer. You can close this page.</p>';
+      } catch (error) {
+        $('alert').textContent = error.message;
+        $('send').disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
