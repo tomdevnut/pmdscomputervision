@@ -17,7 +17,7 @@ For every part you get:
 - a 3D map of the deviations, and a report in a single file to print or mail;
 - the trend of each dimension over the parts inspected so far, with its capability index (Cpk).
 
-## Try it in two minutes
+## Try it
 
 You need [uv](https://docs.astral.sh/uv/). Python and everything else are installed by it.
 
@@ -25,7 +25,7 @@ You need [uv](https://docs.astral.sh/uv/). Python and everything else are instal
 make studio
 ```
 
-The browser opens on the studio. Pick one of the virtual brackets: each has a known defect to find.
+The browser opens on the studio; the first start takes a few minutes. Pick one of the virtual brackets: each has a known defect to find.
 
 ### With a real part
 

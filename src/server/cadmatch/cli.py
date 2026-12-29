@@ -60,6 +60,7 @@ def _add_studio(commands: argparse._SubParsersAction) -> None:
 
 
 def _run_studio(options: argparse.Namespace) -> int:
+    print("Starting the studio. The very first start can take a few minutes.", flush=True)
     from werkzeug.serving import make_server
 
     from cadmatch.studio.server import create_app

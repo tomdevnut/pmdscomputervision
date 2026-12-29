@@ -33,9 +33,11 @@ $(FUNCTIONS_VENV): $(FIREBASE)/functions/requirements.txt $(FIREBASE)/tests/requ
 	uv pip install --python $@/bin/python -r $(FIREBASE)/tests/requirements.txt
 	@touch $@
 
-# The variable works around a crash of forked Python processes on macOS.
+# The first variable works around a crash of forked Python processes on macOS; the
+# timeout covers the first import of freshly installed packages.
 test-firebase: $(FUNCTIONS_VENV) ## Test functions, rules and worker (needs Java and the Firebase CLI)
 	cd $(FIREBASE) && OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES no_proxy='*' \
+	FUNCTIONS_DISCOVERY_TIMEOUT=60 \
 	firebase emulators:exec --project demo-cadmatch --only $(EMULATORS) \
 	"functions/venv/bin/python -m pytest tests -q && \
 	cd ../server && uv run --extra backend pytest tests/test_worker.py -n 0"
