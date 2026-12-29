@@ -6,6 +6,8 @@ Film a part with a phone, compare it with its CAD model, and find out where it i
 |---|---|
 | ![Bracket with a red patch on the base](docs/images/excess-material.png) | ![Bracket with a colour gradient on both sides of the bend](docs/images/bent-flange.png) |
 
+![The studio: 3D map, verdict and list of measured features](docs/images/studio.jpg)
+
 Blue lacks material, red has too much, grey is as drawn, dark grey was not scanned.
 
 For every part you get:
@@ -33,7 +35,9 @@ The browser opens on the studio. Pick one of the virtual brackets: each has a kn
 
 Turning a video into 3D needs a Mac with Apple silicon. On any computer you can load a scan made with another app instead (PLY, OBJ, STL, GLB…).
 
-`make neural` adds a photorealistic view of the part, learnt from the same video. It is there to look at; it is never used to measure.
+`make neural` adds a photorealistic view of the part, learnt from the same video and lined up with the CAD model. When the report asks to check something by eye, one click shows it. It is never used to measure.
+
+![The same view of the same part, as the photos show it](docs/images/studio-photo.jpg)
 
 ### From the command line
 

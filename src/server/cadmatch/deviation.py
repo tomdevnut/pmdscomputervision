@@ -106,7 +106,8 @@ def measure_surface(
 ) -> SurfaceDeviations:
     points, normals, triangle = cad.sample(config.surface_samples, config.seed)
     spot_area = cad.area_mm2 / len(points)
-    radius = max(2.2 * part.spacing_mm, 1.2 * np.sqrt(spot_area / np.pi), 2.0 * part.noise_mm)
+    # At 3.2 spacings about 8 points fall in a spot, so chance leaves no gaps.
+    radius = max(3.2 * part.spacing_mm, 1.2 * np.sqrt(spot_area / np.pi), 2.0 * part.noise_mm)
 
     use = np.flatnonzero(scan.matched)
     signed, foot_normal = scan.signed_mm[use], cad.triangle_normals[scan.triangle[use]]

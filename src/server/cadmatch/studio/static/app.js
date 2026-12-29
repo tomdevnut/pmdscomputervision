@@ -321,7 +321,8 @@ function resultPanel(inspection, viewer) {
     ['Surface within tolerance', `${s.conformity_pct.toFixed(1)}%`],
     ['Surface scanned', `${s.coverage_pct.toFixed(0)}%`],
     ['Typical range', `${signed(s.min_mm)} to ${signed(s.max_mm)}`],
-    ['Overall size', `${signed(s.overall_size_error_pct)}%`],
+    // Missing in inspections made before this was measured.
+    ['Overall size', s.overall_size_error_pct === undefined ? '–' : `${signed(s.overall_size_error_pct)}%`],
     ['Tolerance', `±${summary.settings.tolerance_mm} mm`],
     ['Uncertainty', `±${s.uncertainty_mm.toFixed(2)} mm`],
   ];

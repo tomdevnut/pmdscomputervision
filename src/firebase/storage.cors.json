@@ -1,0 +1,7 @@
+[
+  {
+    "origin": ["https://pmds-project.web.app", "https://pmds-project.firebaseapp.com"],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]

@@ -36,6 +36,8 @@ def load_scan(path: Path, cad_diagonal_mm: float, config: InspectionConfig) -> S
         raise InspectionError(
             "scan_unsupported", f"Unsupported scan format {suffix!r}. Use one of: {supported}."
         )
+    if suffix == ".ply":
+        _check_ply_is_complete(path)
     mesh = _read_mesh(path)
     if mesh is not None:
         units, guessed = _units(path, np.asarray(mesh.vertices), cad_diagonal_mm, config)
@@ -125,6 +127,40 @@ def _ply_header(path: Path) -> str:
     with path.open("rb") as file:
         head = file.read(8192)
     return head.split(b"end_header")[0].decode("ascii", errors="replace")
+
+
+def _check_ply_is_complete(path: Path) -> None:
+    """Open3D reads a file cut short as if the missing points were all at the origin."""
+    sizes = {
+        "char": 1, "uchar": 1, "int8": 1, "uint8": 1, "short": 2, "ushort": 2, "int16": 2,
+        "uint16": 2, "int": 4, "uint": 4, "int32": 4, "uint32": 4, "float": 4, "float32": 4,
+        "double": 8, "float64": 8,
+    }  # fmt: skip
+    header = _ply_header(path)
+    needed = len(header) + len("end_header\n")
+    count = 0
+    for words in (line.split() for line in header.splitlines()):
+        if words[:1] == ["element"]:
+            count = int(words[2])
+        elif words[:2] == ["property", "list"]:
+            # Lists vary in length: count the shortest possible one.
+            needed += count * sizes.get(words[2], 0)
+        elif words[:1] == ["property"]:
+            needed += count * sizes.get(words[1], 0)
+    if "format ascii" in header:
+        needed = 0
+        with path.open("rb") as file:
+            lines = sum(block.count(b"\n") for block in iter(lambda: file.read(1 << 20), b""))
+        elements = re.findall(r"^element\s+\w+\s+(\d+)", header, re.MULTILINE)
+        # The last line may lack its newline.
+        if lines + 1 < header.count("\n") + 1 + sum(map(int, elements)):
+            needed = path.stat().st_size + 1
+    if path.stat().st_size < needed:
+        raise InspectionError(
+            "scan_incomplete",
+            "The scan file is incomplete: it was probably cut short while being sent or saved. "
+            "Export it again.",
+        )
 
 
 def _ply_has_faces(path: Path) -> bool:

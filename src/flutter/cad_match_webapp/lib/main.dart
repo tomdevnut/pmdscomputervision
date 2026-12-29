@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'screens/login_page.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
+import 'firebase_setup.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'screens/main_page.dart';
 import './shared_utils.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await initializeFirebase();
   runApp(const MyApp());
 }
 

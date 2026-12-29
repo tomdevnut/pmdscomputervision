@@ -120,10 +120,12 @@ class Repository:
             (f"steps/{job.step_id}.step", step),
             (f"scans/{job.scan_id}.ply", scan),
         ):
-            blob = self._bucket.blob(source)
-            if not blob.exists():
+            blob = self._bucket.get_blob(source)
+            if blob is None:
                 raise FileNotFoundError(source)
             blob.download_to_filename(str(target))
+            if target.stat().st_size != blob.size:
+                raise OSError(f"{source} was only partly downloaded")
         return step, scan
 
     def save_result(self, job: ScanJob, result: InspectionResult, folder: Path) -> None:

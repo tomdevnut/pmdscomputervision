@@ -1,6 +1,7 @@
 """Bad input must be explained, not crash or give a made-up answer."""
 
 import numpy as np
+import open3d as o3d
 import pytest
 
 from cadmatch.config import InspectionConfig
@@ -51,3 +52,21 @@ def test_nearly_empty_and_unknown_files(tmp_path):
     with pytest.raises(InspectionError) as error:
         load_scan(tmp_path / "scan.docx", 150, InspectionConfig())
     assert error.value.code == "scan_unsupported"
+
+
+@pytest.mark.parametrize("ascii_format", [True, False])
+@pytest.mark.parametrize("share", [0.5, 1.0])
+def test_a_file_cut_short_is_refused(tmp_path, ascii_format, share):
+    """Otherwise the missing points would silently become (0, 0, 0)."""
+    points = np.random.default_rng(0).uniform(10, 100, (3000, 3))
+    cloud = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
+    path = tmp_path / "scan.ply"
+    o3d.io.write_point_cloud(str(path), cloud, write_ascii=ascii_format)
+    content = path.read_bytes()
+    path.write_bytes(content[: int(len(content) * share)])
+    if share == 1.0:
+        assert len(load_scan(path, 150, InspectionConfig()).points) == 3000
+        return
+    with pytest.raises(InspectionError) as error:
+        load_scan(path, 150, InspectionConfig())
+    assert error.value.code == "scan_incomplete"

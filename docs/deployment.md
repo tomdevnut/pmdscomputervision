@@ -18,6 +18,12 @@ cd src/firebase
 firebase deploy --only functions,firestore,storage
 ```
 
+The 3D viewer of the web app downloads the models from Storage, and the browser allows it only for the sites listed in `storage.cors.json`. Check the addresses, then apply them once:
+
+```bash
+gcloud storage buckets update gs://pmds-project.firebasestorage.app --cors-file=src/firebase/storage.cors.json
+```
+
 What changes for a project that ran the first version:
 
 - `get_all_pending` no longer exists; the CLI asks to delete it. The secrets `api-key-backend` and `backend-service-account-key` are not used any more.
@@ -37,6 +43,17 @@ GCP_CREDENTIALS_FILE=/etc/pmds/secrets/gcp_credentials.json docker compose -f do
 ```
 
 Add `--scale worker=3` to analyse three scans at the same time. Settings: `GCP_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET` (deduced from the project when missing), `WORKER_NAME`.
+
+## Trying everything on one computer
+
+The emulators replace Firebase, with a made-up project that cannot reach the real one. They need Java and the Firebase CLI.
+
+```bash
+cd src/firebase && firebase emulators:start --project demo-cadmatch
+cd src/flutter/cad_match_webapp && flutter run -d chrome --dart-define=USE_EMULATORS=true
+```
+
+Create a user in the emulator page (http://localhost:4000): first the login, then a document `users/{uid}` with `level: 2` and `enabled: true`. On macOS, start the emulators with `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`.
 
 ## Apps
 
