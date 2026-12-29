@@ -14,6 +14,7 @@ class AppColors {
   static const Color red = Color(0xFFD94451);
   static const Color green = Color(0xFF03A411);
   static const Color yellow = Color(0xFFFFC107);
+  static const Color yellowText = Color(0xFF8A5A00);
 }
 
 // Funzione ausiliaria per la barra superiore con il pulsante "BACK"
@@ -408,7 +409,7 @@ String getStatusText(int status) {
     case 0:
       return 'Pending';
     case 1:
-      return 'Sent to Server';
+      return 'Processing';
     case 2:
       return 'Completed';
     case -1:

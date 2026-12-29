@@ -166,3 +166,23 @@ def test_a_film_across_a_hole_needs_a_person(bracket, tmp_path):
     assert any("Hole 1 looks partly closed" in reason for reason in result.reasons)
     strict = InspectionConfig(tolerance_mm=1.0, source="structured_light")
     assert inspect_against(bracket, path, strict).verdict == "fail"
+
+
+def test_the_table_seen_through_a_hole_is_not_material(bracket, tmp_path):
+    """Photos often rebuild the bottom of a dark hole one or two millimetres too high."""
+    model = build_cad_model(demo.bracket())
+    scene = o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(model.vertices), o3d.utility.Vector3iVector(model.triangles)
+    )
+    # One sheet: no camera ever sees the underside of the table.
+    corners = [[-200, -150, 0], [200, -150, 0], [200, 150, 0], [-200, 150, 0]]
+    scene += o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(corners), o3d.utility.Vector3iVector([[0, 1, 2], [0, 2, 3]])
+    )
+    for x in (-42, 42):
+        scene += o3d.geometry.TriangleMesh.create_cylinder(4.9, 0.2).translate((x, -18, 1.6))
+    path = tmp_path / "table.ply"
+    o3d.io.write_triangle_mesh(str(path), scene)
+    result = inspect_against(bracket, path, PHOTOS)
+    assert {f.name for f in result.features if f.status == "missing"} == set()
+    assert result.verdict == "pass", result.reasons

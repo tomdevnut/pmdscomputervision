@@ -2,19 +2,30 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import '../utils.dart';
-import 'lidar_view.dart';
+
+/// How the scan was taken. The backend trusts photos far more than LiDAR.
+enum ScanSource {
+  lidar('LiDAR scan'),
+  photogrammetry('Guided photos');
+
+  const ScanSource(this.label);
+  final String label;
+}
 
 class SendScanPage extends StatefulWidget {
   final Map<String, dynamic> payload;
-  final List<LidarPoint> scannedPoints;
+
+  /// Temporary PLY file; this page deletes it when it is no longer needed.
+  final String filePath;
+  final ScanSource source;
 
   const SendScanPage({
     super.key,
     required this.payload,
-    required this.scannedPoints,
+    required this.filePath,
+    required this.source,
   });
 
   @override
@@ -22,116 +33,81 @@ class SendScanPage extends StatefulWidget {
 }
 
 class _SendScanPageState extends State<SendScanPage> {
-  bool _isProcessing = false;
+  /// Null while nothing is being sent.
+  double? _uploadProgress;
 
-  Future<File> _generatePLYFile(
-    List<LidarPoint> scannedPoints,
-    String scanId,
-  ) async {
-    final plyContent = StringBuffer()
-      ..writeln('ply')
-      ..writeln('format ascii 1.0')
-      ..writeln('element vertex ${scannedPoints.length}')
-      ..writeln('property float x')
-      ..writeln('property float y')
-      ..writeln('property float z')
-      ..writeln('property uchar red')
-      ..writeln('property uchar green')
-      ..writeln('property uchar blue')
-      ..writeln('end_header');
+  bool get _isProcessing => _uploadProgress != null;
+  File get _file => File(widget.filePath);
 
-    for (var point in scannedPoints) {
-      final pos = point.position;
-      plyContent.writeln(
-        '${pos.x} ${pos.y} ${pos.z} ${point.r} ${point.g} ${point.b}',
-      );
-    }
-
-    final directory = await getApplicationDocumentsDirectory();
-    final file = File('${directory.path}/$scanId.ply');
-    await file.writeAsString(plyContent.toString());
-    return file;
-  }
-
-  Future<void> _uploadToFirebase(File file, String scanId) async {
+  Future<void> _upload() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw Exception("User not authenticated.");
+    if (user == null) throw Exception('User not authenticated.');
+    final scanId = const Uuid().v4();
+    final task = FirebaseStorage.instance
+        .ref('scans/$scanId.ply')
+        .putFile(
+          _file,
+          SettableMetadata(
+            customMetadata: {
+              'user': user.uid,
+              'step': widget.payload['stepId'] as String,
+              'scan_name': widget.payload['name'] as String,
+              'source': widget.source.name,
+              'units': 'm',
+            },
+          ),
+        );
+    final progress = task.snapshotEvents.listen((snapshot) {
+      if (mounted && snapshot.totalBytes > 0) {
+        setState(
+          () =>
+              _uploadProgress = snapshot.bytesTransferred / snapshot.totalBytes,
+        );
+      }
+    });
+    try {
+      await task;
+    } finally {
+      await progress.cancel();
     }
-
-    final storageRef = FirebaseStorage.instance
-        .ref()
-        .child('scans')
-        .child('$scanId.ply');
-    final metadata = SettableMetadata(
-      customMetadata: {
-        'user': user.uid,
-        'step': widget.payload['stepId'] ?? 'None',
-        'scan_name': widget.payload['name'] ?? 'Untitled Scan',
-      },
-    );
-
-    await storageRef.putFile(file, metadata);
-    await file.delete();
   }
 
-  void _confirmAndUpload() async {
+  Future<void> _confirmAndUpload() async {
     if (_isProcessing) return;
-    setState(() => _isProcessing = true);
-
+    setState(() => _uploadProgress = 0);
     try {
-      if (FirebaseAuth.instance.currentUser == null) {
-        throw Exception("User not authenticated.");
-      }
-
-      const uuid = Uuid();
-      final scanId = uuid.v4();
-      final plyFile = await _generatePLYFile(widget.scannedPoints, scanId);
-      await _uploadToFirebase(plyFile, scanId);
-
+      await _upload();
+      await _deleteFile();
+      if (!mounted) return;
+      showMessage(
+        context,
+        'Upload successful! Your scan is being processed.',
+        isError: false,
+      );
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      debugPrint('Upload failed: $error');
+      // The file is still there, so the user can simply try again.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Upload successful! Your scan is being processed.',
-              style: TextStyle(color: AppColors.buttonText),
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        );
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    } catch (e) {
-      String message = 'Upload failed: ${e.toString()}';
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              message,
-              style: TextStyle(color: AppColors.buttonText),
-            ),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        );
+        showMessage(context, 'Upload failed. Check the connection and retry.');
       }
     } finally {
-      if (mounted) {
-        setState(() => _isProcessing = false);
-      }
+      if (mounted) setState(() => _uploadProgress = null);
     }
   }
 
-  void _discardScan() {
+  Future<void> _deleteFile() async {
+    try {
+      await _file.delete();
+    } on FileSystemException catch (error) {
+      debugPrint('Temporary scan not deleted: $error');
+    }
+  }
+
+  Future<void> _discardScan() async {
     if (_isProcessing) return;
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    await _deleteFile();
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -216,9 +192,15 @@ class _SendScanPageState extends State<SendScanPage> {
                           ),
                           const Divider(),
                           _buildInfoRow(
-                            Icons.scatter_plot_rounded,
-                            'Points captured',
-                            widget.scannedPoints.length.toString(),
+                            Icons.view_in_ar_rounded,
+                            'Method',
+                            widget.source.label,
+                          ),
+                          const Divider(),
+                          _buildInfoRow(
+                            Icons.sd_storage_outlined,
+                            'Size',
+                            '${(_file.lengthSync() / 1e6).toStringAsFixed(1)} MB',
                           ),
                         ],
                       ),
@@ -229,7 +211,12 @@ class _SendScanPageState extends State<SendScanPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_isProcessing) ...[
+                      LinearProgressIndicator(value: _uploadProgress),
+                      const SizedBox(height: 16),
+                    ],
                     buildButton(
                       'CONFIRM & UPLOAD',
                       isLoading: _isProcessing,

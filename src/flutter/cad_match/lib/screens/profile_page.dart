@@ -47,7 +47,6 @@ class _ProfilePageState extends State<ProfilePage> {
       },
       title: 'Logout',
       confirmText: 'Logout',
-      pop: false,
     );
   }
 
@@ -61,10 +60,12 @@ class _ProfilePageState extends State<ProfilePage> {
         await FirebaseAuth.instance.sendPasswordResetEmail(
           email: _user!.email!,
         );
+        if (context.mounted) {
+          showMessage(context, 'Email sent. Check your inbox.', isError: false);
+        }
       },
       title: 'Reset Password',
       confirmText: 'Send Email',
-      cancelText: 'Cancel',
     );
   }
 

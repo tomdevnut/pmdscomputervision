@@ -44,11 +44,12 @@ class _MainPageState extends State<MainPage> {
           );
         }
 
-        int userLevel = 1; // Livello predefinito
+        int userLevel =
+            0; // Finché il profilo non dice altro, nessun privilegio
         if (snapshot.hasData && snapshot.data!.exists) {
           final data = snapshot.data!.data() as Map<String, dynamic>?;
           if (data != null && data.containsKey('level')) {
-            userLevel = data['level'] as int? ?? 1;
+            userLevel = data['level'] as int? ?? 0;
           }
         }
 

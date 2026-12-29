@@ -126,7 +126,8 @@ def inspect_against(
         points = measure_points(part, registration, cad)
         surface = measure_surface(points, part, cad, config)
         progress(80, "Checking holes and planes")
-        features = measure_features(points, part, cad, config)
+        support = part.support.moved(registration.transform) if part.support else None
+        features = measure_features(points, part, support, cad, config)
         defects = flag_scanner_artefacts(find_defects(surface, cad), features, config.source)
 
     warnings = []
@@ -209,6 +210,11 @@ def _decide(
     unclear = [f.name for f in features if f.status == "uncertain"]
     if unclear:
         doubts.append(f"Too close to the limit to call: {', '.join(unclear)}.")
+    # Holes are what a drawing cares about most: never pass a part in silence
+    # when one of them could not be checked.
+    unseen = [f.name for f in features if f.status == "not_seen" and f.kind == "hole"]
+    if unseen:
+        doubts.append(f"Not visible well enough to be checked: {', '.join(unseen)}.")
     for name in dict.fromkeys(defect.where for defect in defects if defect.needs_check):
         doubts.append(
             f"{name} looks partly closed. Photos often show a film across holes that are open: "

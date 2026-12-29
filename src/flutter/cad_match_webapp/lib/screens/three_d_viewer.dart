@@ -9,7 +9,10 @@ import '../shared_utils.dart';
 class ThreeViewerPage extends StatefulWidget {
   final String id;
 
-  const ThreeViewerPage({super.key, required this.id});
+  /// Tolerance of the inspection in mm: colours saturate at twice this value.
+  final double tolerance;
+
+  const ThreeViewerPage({super.key, required this.id, this.tolerance = 1});
 
   @override
   State<ThreeViewerPage> createState() => _ThreeViewerPageState();
@@ -43,12 +46,13 @@ class _ThreeViewerPageState extends State<ThreeViewerPage> {
 
     _messageListener = (web.Event event) {
       final messageEvent = event as web.MessageEvent;
+      if (messageEvent.origin != web.window.location.origin) return;
       final data = messageEvent.data;
 
       if (data.isA<JSObject>()) {
         final status = (data.dartify() as Map)['status'];
         if (status == 'ready') {
-          fetchPlyUrl();
+          _sendModel();
         }
       }
     }.toJS;
@@ -62,34 +66,36 @@ class _ThreeViewerPageState extends State<ThreeViewerPage> {
     });
   }
 
-  Future<void> fetchPlyUrl() async {
+  Future<void> _sendModel() async {
+    final folder = FirebaseStorage.instance.ref('comparisons');
     try {
-      final ref = FirebaseStorage.instance.ref('comparisons/${widget.id}.ply');
-      final url = await ref.getDownloadURL();
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          _iframeElement.contentWindow?.postMessage(
-            {'fileUrl': url}.jsify(),
-            '*'.toJS,
-          );
-
-          setState(() {
-            loading = false;
-          });
-        }
-      });
+      final scanUrl = await folder.child('${widget.id}.ply').getDownloadURL();
+      String? cadUrl;
+      try {
+        cadUrl = await folder.child('${widget.id}.cad.ply').getDownloadURL();
+      } on FirebaseException catch (e) {
+        // Scans analysed by the first version have the points only.
+        if (e.code != 'object-not-found') rethrow;
+      }
+      if (!mounted) return;
+      _iframeElement.contentWindow?.postMessage(
+        {
+          'scanUrl': scanUrl,
+          'cadUrl': cadUrl,
+          'tolerance': widget.tolerance,
+        }.jsify(),
+        web.window.location.origin.toJS,
+      );
     } catch (e) {
-      setState(() {
-        error = 'Error while fetching PLY URL: $e';
-        loading = false;
-      });
+      if (!mounted) return;
+      setState(() => error = 'The 3D model is not available: $e');
     }
   }
 
   @override
   void dispose() {
-    super.dispose();
     web.window.removeEventListener('message', _messageListener);
+    super.dispose();
   }
 
   @override

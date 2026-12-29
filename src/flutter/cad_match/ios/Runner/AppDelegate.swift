@@ -25,6 +25,8 @@ import UIKit
       withId: "devnut.lidar_view"
     )
 
+    ObjectCapturePlugin.register(messenger: controller.binaryMessenger, host: controller)
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 }

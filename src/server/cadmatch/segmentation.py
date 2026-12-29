@@ -27,6 +27,11 @@ class SupportPlane:
     def height(self, points: np.ndarray) -> np.ndarray:
         return points @ self.normal + self.offset
 
+    def moved(self, transform: np.ndarray) -> "SupportPlane":
+        """The same plane after a rigid motion (4, 4)."""
+        normal = transform[:3, :3] @ self.normal
+        return SupportPlane(normal, self.offset - float(normal @ transform[:3, 3]))
+
 
 @dataclass(frozen=True)
 class IsolatedPart:

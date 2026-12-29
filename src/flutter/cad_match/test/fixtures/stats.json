@@ -1,0 +1,669 @@
+{
+  "user": "user-1",
+  "step": "step-1",
+  "verdict": "fail",
+  "reasons": [
+    "Hole 1: Diameter 9.44 mm instead of 12.00 mm, centre off by 0.29 mm.",
+    "Extra material up to 1.59 mm over 0.8 cm\u00b2 on Hole 1."
+  ],
+  "warnings": [],
+  "accuracy": 99.63682864450128,
+  "ppwt": 99.68497832108876,
+  "avg_deviation": 0.017437321408273237,
+  "std_deviation": 0.09921009762063498,
+  "min_deviation": -0.07479324340820312,
+  "max_deviation": 0.10431906700134216,
+  "rmse": 0.10073084754826274,
+  "coverage": 72.81666666666666,
+  "uncertainty": 0.40409066894555207,
+  "tolerance": 1.0,
+  "features": [
+    {
+      "name": "Hole 1",
+      "kind": "hole",
+      "status": "out",
+      "message": "Diameter 9.44 mm instead of 12.00 mm, centre off by 0.29 mm.",
+      "measurements": [
+        {
+          "label": "Diameter",
+          "nominal": 12.0,
+          "measured": 9.44491418880069,
+          "deviation": -2.5550858111993104,
+          "uncertainty": 0.4119334231692132,
+          "unit": "mm"
+        },
+        {
+          "label": "Position",
+          "nominal": 0.0,
+          "measured": 0.29385385658952834,
+          "deviation": 0.29385385658952834,
+          "uncertainty": 0.40462138766547767,
+          "unit": "mm"
+        }
+      ],
+      "points_used": 814,
+      "position": [
+        20.0,
+        31.0,
+        38.0
+      ]
+    },
+    {
+      "name": "Hole 2",
+      "kind": "hole",
+      "status": "ok",
+      "message": "Size and position are right.",
+      "measurements": [
+        {
+          "label": "Diameter",
+          "nominal": 10.0,
+          "measured": 10.008239967752836,
+          "deviation": 0.008239967752835753,
+          "uncertainty": 0.4012391298749414,
+          "unit": "mm"
+        },
+        {
+          "label": "Position",
+          "nominal": 0.0,
+          "measured": 0.012414899946516319,
+          "deviation": 0.012414899946516319,
+          "uncertainty": 0.40063757375515624,
+          "unit": "mm"
+        }
+      ],
+      "points_used": 801,
+      "position": [
+        -42.0,
+        -18.0,
+        4.0
+      ]
+    },
+    {
+      "name": "Hole 3",
+      "kind": "hole",
+      "status": "ok",
+      "message": "Size and position are right.",
+      "measurements": [
+        {
+          "label": "Diameter",
+          "nominal": 10.0,
+          "measured": 10.006342665460009,
+          "deviation": 0.006342665460008945,
+          "uncertainty": 0.4008965999460945,
+          "unit": "mm"
+        },
+        {
+          "label": "Position",
+          "nominal": 0.0,
+          "measured": 0.016828486896764222,
+          "deviation": 0.016828486896764222,
+          "uncertainty": 0.4004487904477477,
+          "unit": "mm"
+        }
+      ],
+      "points_used": 767,
+      "position": [
+        42.0,
+        -18.0,
+        4.0
+      ]
+    },
+    {
+      "name": "Boss 1",
+      "kind": "boss",
+      "status": "ok",
+      "message": "Size and position are right.",
+      "measurements": [
+        {
+          "label": "Diameter",
+          "nominal": 22.0,
+          "measured": 21.96638001505801,
+          "deviation": -0.033619984941989145,
+          "uncertainty": 0.4017203610184925,
+          "unit": "mm"
+        },
+        {
+          "label": "Position",
+          "nominal": 0.0,
+          "measured": 0.020819926322525037,
+          "deviation": 0.020819926322525037,
+          "uncertainty": 0.4010073402490497,
+          "unit": "mm"
+        }
+      ],
+      "points_used": 3747,
+      "position": [
+        10.0,
+        -8.0,
+        14.0
+      ]
+    },
+    {
+      "name": "Plane 1",
+      "kind": "plane",
+      "status": "not_seen",
+      "message": "Not visible in the scan.",
+      "measurements": [],
+      "points_used": 0,
+      "position": [
+        -1.5543122344752192e-15,
+        0.3443043464518638,
+        0.0
+      ]
+    },
+    {
+      "name": "Plane 2",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.002380591085001879,
+          "deviation": 0.002380591085001879,
+          "uncertainty": 0.40000091611528477,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.007159116369898088,
+          "deviation": 0.007159116369898088,
+          "uncertainty": 0.40000091611528477,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.007452224121565428,
+          "deviation": 0.007452224121565428,
+          "uncertainty": 0.20818885589468547,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 53673,
+      "position": [
+        -0.32749662241294386,
+        35.0,
+        29.903076659202
+      ]
+    },
+    {
+      "name": "Plane 3",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.047080464075104245,
+          "deviation": 0.047080464075104245,
+          "uncertainty": 0.40000064191341417,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.013439840340553738,
+          "deviation": 0.013439840340553738,
+          "uncertainty": 0.40000064191341417,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.013321267230665736,
+          "deviation": 0.013321267230665736,
+          "uncertainty": 0.1982358199338568,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 89.99417261398017,
+          "deviation": -0.005827386019831238,
+          "uncertainty": 0.29442282922806706,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 98170,
+      "position": [
+        0.5908775850163845,
+        -3.9274913334349737,
+        8.0
+      ]
+    },
+    {
+      "name": "Plane 4",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": -0.0010943799789166356,
+          "deviation": -0.0010943799789166356,
+          "uncertainty": 0.4000009561465803,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.009168612450903,
+          "deviation": 0.009168612450903,
+          "uncertainty": 0.4000009561465803,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.009504807038585958,
+          "deviation": 0.009504807038585958,
+          "uncertainty": 0.20733409546198586,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 180.0,
+          "measured": 179.99790947087973,
+          "deviation": -0.0020905291202666376,
+          "uncertainty": 0.29442282922806706,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 47666,
+      "position": [
+        0.8727331635301675,
+        27.000000000000004,
+        33.99994037125132
+      ]
+    },
+    {
+      "name": "Plane 5",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.00948744191420749,
+          "deviation": 0.00948744191420749,
+          "uncertainty": 0.4000066921751475,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.007202662893042803,
+          "deviation": 0.007202662893042803,
+          "uncertainty": 0.4000066921751475,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.008475059624933603,
+          "deviation": 0.008475059624933603,
+          "uncertainty": 0.23533522543141439,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 180.0,
+          "measured": 179.9988468056062,
+          "deviation": -0.0011531943937939104,
+          "uncertainty": 0.3328086994739673,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 5119,
+      "position": [
+        -1.3322676295501878e-15,
+        -35.0,
+        4.0
+      ]
+    },
+    {
+      "name": "Plane 6",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": -0.02163896920729195,
+          "deviation": -0.02163896920729195,
+          "uncertainty": 0.40000777959322775,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.005552664685818257,
+          "deviation": 0.005552664685818257,
+          "uncertainty": 0.40000777959322775,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.0078904647709533,
+          "deviation": 0.0078904647709533,
+          "uncertainty": 0.2842101487779259,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 89.99314304717954,
+          "deviation": -0.006856952820456286,
+          "uncertainty": 0.4019260299132671,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 4580,
+      "position": [
+        -60.0,
+        12.270833333333336,
+        13.104166666666666
+      ]
+    },
+    {
+      "name": "Plane 7",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": -0.00941039932612889,
+          "deviation": -0.00941039932612889,
+          "uncertainty": 0.40000959599499825,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.00960566156923458,
+          "deviation": 0.00960566156923458,
+          "uncertainty": 0.40000959599499825,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.013638113200438796,
+          "deviation": 0.013638113200438796,
+          "uncertainty": 0.2839667114623846,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 90.00533371183249,
+          "deviation": 0.005333711832491872,
+          "uncertainty": 0.4015799407148356,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 4568,
+      "position": [
+        60.0,
+        12.270833333333336,
+        13.104166666666666
+      ]
+    },
+    {
+      "name": "Plane 8",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.0425178142110882,
+          "deviation": 0.0425178142110882,
+          "uncertainty": 0.4000038301439457,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.002995220640471745,
+          "deviation": 0.002995220640471745,
+          "uncertainty": 0.4000038301439457,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.004142555011557013,
+          "deviation": 0.004142555011557013,
+          "uncertainty": 0.27661365772225555,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 90.00479866555858,
+          "deviation": 0.004798665558581661,
+          "uncertainty": 0.3911870405317558,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 14230,
+      "position": [
+        -2.7755575615628914e-17,
+        31.0,
+        60.0
+      ]
+    },
+    {
+      "name": "Plane 9",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": -0.011704893070581009,
+          "deviation": -0.011704893070581009,
+          "uncertainty": 0.40001296853814206,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.003718518942888939,
+          "deviation": 0.003718518942888939,
+          "uncertainty": 0.40001296853814206,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.011794022175466852,
+          "deviation": 0.011794022175466852,
+          "uncertainty": 0.634360340837948,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 90.01119198098888,
+          "deviation": 0.011191980988883188,
+          "uncertainty": 0.8970919125179344,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 3070,
+      "position": [
+        -30.0,
+        14.66666666666667,
+        19.68421052631579
+      ]
+    },
+    {
+      "name": "Plane 10",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": -0.016005239005388514,
+          "deviation": -0.016005239005388514,
+          "uncertainty": 0.40001615516683414,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.0031678144151141073,
+          "deviation": 0.0031678144151141073,
+          "uncertainty": 0.40001615516683414,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.010142642437068446,
+          "deviation": 0.010142642437068446,
+          "uncertainty": 0.6403817177437581,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 89.99788179818026,
+          "deviation": -0.0021182018197407615,
+          "uncertainty": 0.9055999350339135,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 2810,
+      "position": [
+        -22.0,
+        14.66666666666667,
+        19.68421052631579
+      ]
+    },
+    {
+      "name": "Plane 11",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.025914878616407105,
+          "deviation": 0.025914878616407105,
+          "uncertainty": 0.4000108731691399,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.024443211582879133,
+          "deviation": 0.024443211582879133,
+          "uncertainty": 0.4000108731691399,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.06193312353061703,
+          "deviation": 0.06193312353061703,
+          "uncertainty": 0.5067650866253572,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 133.45184230102205,
+          "measured": 133.44770332491555,
+          "deviation": -0.004138976106503378,
+          "uncertainty": 0.7166545776766616,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 5564,
+      "position": [
+        -25.999999999999996,
+        8.500000000000004,
+        25.52631578947369
+      ]
+    },
+    {
+      "name": "Plane 12",
+      "kind": "plane",
+      "status": "ok",
+      "message": "In position.",
+      "measurements": [
+        {
+          "label": "Offset",
+          "nominal": 0.0,
+          "measured": 0.0489342879610211,
+          "deviation": 0.0489342879610211,
+          "uncertainty": 0.4000094930754132,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt at the ends",
+          "nominal": 0.0,
+          "measured": 0.0037387412585971388,
+          "deviation": 0.0037387412585971388,
+          "uncertainty": 0.4000094930754132,
+          "unit": "mm"
+        },
+        {
+          "label": "Tilt angle",
+          "nominal": 0.0,
+          "measured": 0.021756549167628748,
+          "deviation": 0.021756549167628748,
+          "uncertainty": 1.1638712095799686,
+          "unit": "deg"
+        },
+        {
+          "label": "Angle to Plane 2",
+          "nominal": 90.0,
+          "measured": 89.98955557269507,
+          "deviation": -0.010444427304932447,
+          "uncertainty": 1.6459233872564718,
+          "unit": "deg"
+        }
+      ],
+      "points_used": 6540,
+      "position": [
+        9.999999999999996,
+        -8.0,
+        20.0
+      ]
+    }
+  ],
+  "defects": [
+    {
+      "kind": "excess",
+      "peak_mm": 1.5924876749515533,
+      "mean_mm": 1.532190934249333,
+      "area_mm2": 81.65530925196897,
+      "position": [
+        19.60601637151176,
+        30.367270207617374,
+        32.01474182728373
+      ],
+      "where": "Hole 1",
+      "needs_check": false
+    }
+  ],
+  "engine_version": "2.0.0"
+}

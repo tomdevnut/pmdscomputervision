@@ -1,179 +1,84 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8" />
-    <title>3D PLY Viewer</title>
+  <meta charset="UTF-8">
+  <title>3D comparison</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #eff9fb; color: #111416; font: 15px/1.4 Inter, "Segoe UI", sans-serif; }
+    #view, .viewer-pins { position: absolute; inset: 0; overflow: hidden; }
+    .viewer-pins { pointer-events: none; }
+    canvas { display: block; touch-action: none; }
+    #message { position: absolute; inset: 0; display: grid; place-items: center; }
+    #probe { position: absolute; pointer-events: none; background: #111416; color: #fff; padding: 3px 9px; border-radius: 4px; transform: translate(14px, -120%); white-space: nowrap; }
+    #bar { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: end; background: #fff; border: 1px solid #dde0e2; border-radius: 10px; padding: 12px 16px; }
+    #bar label { display: grid; gap: 4px; }
+    #legend { flex: 1 1 220px; }
+    #scale { height: 12px; border-radius: 3px; margin-bottom: 4px; }
+    #ends { display: flex; justify-content: space-between; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="view"></div>
+  <div id="probe" hidden></div>
+  <div id="message" role="status">Loading the 3D model…</div>
+  <div id="bar" hidden>
+    <label>Show
+      <select id="layer"><option value="cad">CAD surface</option><option value="scan">Scanned points</option><option value="both">Both</option></select>
+    </label>
+    <label><span>Exaggerate errors: <output id="factor">off</output></span>
+      <input id="exaggeration" type="range" min="0" max="20" value="0">
+    </label>
+    <div id="legend"><div id="scale"></div><div id="ends"><span id="low"></span><span>as drawn</span><span id="high"></span></div></div>
+  </div>
+  <script type="module">
+    import { DeviationViewer, PALETTE } from './viewer.js';
 
-    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
-    <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.module.js",
-        "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.159.0/examples/jsm/"
+    const $ = (id) => document.getElementById(id);
+    const probe = $('probe');
+    const viewer = new DeviationViewer($('view'), {
+      onProbe(hit) {
+        probe.hidden = !hit;
+        if (!hit) return;
+        probe.textContent = Number.isNaN(hit.deviation)
+          ? 'Not scanned' : `${hit.deviation < 0 ? '−' : '+'}${Math.abs(hit.deviation).toFixed(2)} mm`;
+        probe.style.left = `${hit.x}px`;
+        probe.style.top = `${hit.y}px`;
+      },
+    });
+    $('scale').style.background =
+      `linear-gradient(90deg, ${PALETTE.map(([at, r, g, b]) => `rgb(${r} ${g} ${b}) ${(at + 1) * 50}%`).join(',')})`;
+    $('layer').addEventListener('change', (event) => viewer.setLayer(event.target.value));
+    $('exaggeration').addEventListener('input', (event) => {
+      const factor = Number(event.target.value);
+      $('factor').textContent = factor ? `${factor}×` : 'off';
+      viewer.setExaggeration(factor);
+    });
+
+    async function show({ cadUrl, scanUrl, tolerance }) {
+      viewer.setTolerance(tolerance);
+      $('low').textContent = `−${(2 * tolerance).toFixed(1)} mm missing`;
+      $('high').textContent = `extra +${(2 * tolerance).toFixed(1)} mm`;
+      // Scans analysed by the first version have the points only.
+      $('layer').disabled = !cadUrl;
+      if (!cadUrl) $('layer').value = 'scan';
+      try {
+        await viewer.load({ cad: cadUrl, scan: scanUrl });
+        viewer.setLayer($('layer').value);
+        $('message').hidden = true;
+        $('bar').hidden = false;
+      } catch (error) {
+        console.error(error);
+        $('message').textContent = 'The 3D model could not be loaded.';
       }
     }
+
+    // Only the page that contains this frame may tell it what to open.
+    window.addEventListener('message', (event) => {
+      if (event.origin !== location.origin || !event.data?.scanUrl) return;
+      show(event.data);
+    });
+    parent.postMessage({ status: 'ready' }, location.origin);
   </script>
-
-    <style>
-        html,
-        body {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            width: 100%;
-            height: 100%;
-            background-color: #eff9fb;
-            font-family: 'Segoe UI', sans-serif;
-        }
-
-        #loading {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: #ffffffcc;
-            padding: 20px 30px;
-            border-radius: 10px;
-            color: #0073a8;
-            font-size: 1.4em;
-            font-weight: 500;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-            z-index: 999;
-            text-align: center;
-            user-select: none;
-        }
-
-        canvas {
-            display: block;
-        }
-    </style>
-</head>
-
-<body>
-    <div id="loading">Loading viewer...</div>
-
-    <script type="module">
-        import * as THREE from 'three';
-        import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-        import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
-
-        // --- NUOVA FUNZIONE PER CREARE UNA TEXTURE CIRCOLARE ---
-        function createCircleTexture() {
-            const canvas = document.createElement('canvas');
-            canvas.width = 64;
-            canvas.height = 64;
-            const context = canvas.getContext('2d');
-            context.beginPath();
-            context.arc(32, 32, 30, 0, 2 * Math.PI);
-            context.fillStyle = 'white';
-            context.fill();
-            return new THREE.CanvasTexture(canvas);
-        }
-
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color('#eff9fb');
-
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 100);
-        camera.position.set(0, 0, 2);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        document.body.appendChild(renderer.domElement);
-
-        const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-
-        scene.add(new THREE.AmbientLight(0xffffff, 1.2));
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(1, 1, 1);
-        scene.add(dirLight);
-
-        let points = null;
-        const circleTexture = createCircleTexture(); // Crea la texture una sola volta
-
-        function animate() {
-            requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
-        }
-
-        animate();
-
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        function loadModel(fileUrl) {
-            const loadingDiv = document.getElementById('loading');
-            loadingDiv.style.display = 'block';
-            loadingDiv.innerText = 'Loading model...';
-
-            const loader = new PLYLoader();
-            loader.load(
-                fileUrl,
-                (geometry) => {
-                    geometry.computeVertexNormals();
-                    const hasColors = geometry.hasAttribute('color');
-
-                    const material = new THREE.PointsMaterial({
-                        size: 0.003,
-                        map: circleTexture,   // Applica la texture circolare
-                        transparent: true,      // Necessario per la trasparenza della texture
-                        alphaTest: 0.5,         // Migliora i bordi dei cerchi
-                        vertexColors: hasColors,
-                        color: hasColors ? undefined : 0x0073a8
-                    });
-
-                    if (points) {
-                        scene.remove(points);
-                        points.geometry.dispose();
-                        points.material.dispose();
-                    }
-
-                    points = new THREE.Points(geometry, material);
-
-                    geometry.computeBoundingBox();
-                    const center = new THREE.Vector3();
-                    geometry.boundingBox.getCenter(center);
-
-                    const size = new THREE.Vector3();
-                    geometry.boundingBox.getSize(size);
-                    const maxDim = Math.max(size.x, size.y, size.z);
-                    const scale = 2.0 / maxDim;
-
-                    points.scale.setScalar(scale);
-                    points.position.sub(center.multiplyScalar(scale));
-
-                    scene.add(points);
-                    loadingDiv.style.display = 'none';
-                },
-                (xhr) => {
-                    if (xhr.lengthComputable) {
-                        const percent = ((xhr.loaded / xhr.total) * 100).toFixed(1);
-                        loadingDiv.innerText = `Loading model... ${percent}%`;
-                    }
-                },
-                (error) => {
-                    loadingDiv.innerText = 'Failed to load model.';
-                }
-            );
-        }
-
-        window.addEventListener('message', (event) => {
-            const fileUrl = event.data?.fileUrl;
-            if (fileUrl) {
-                loadModel(fileUrl);
-            }
-        });
-
-        document.addEventListener('DOMContentLoaded', () => {
-            parent.postMessage({ status: 'ready' }, '*');
-        });
-
-    </script>
 </body>
-
 </html>

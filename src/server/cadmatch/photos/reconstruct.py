@@ -136,18 +136,23 @@ def _tool() -> Path:
     digest = hashlib.sha256(_SOURCE.read_bytes()).hexdigest()[:12]
     tool = Path.home() / "Library/Caches/cadmatch" / f"photoscan-{digest}"
     with _build_lock:
-        if tool.is_file():
-            return tool
-        tool.parent.mkdir(parents=True, exist_ok=True)
-        fresh = tool.with_suffix(f".{os.getpid()}")
-        errors = []
-        for sdk in _sdks():
-            command = ["swiftc", "-O", "-sdk", sdk, str(_SOURCE), "-o", str(fresh)]
-            build = subprocess.run(command, capture_output=True, text=True, check=False)
-            if build.returncode == 0:
-                fresh.replace(tool)
-                return tool
-            errors.append(build.stderr[-600:])
+        if not tool.is_file():
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            build_swift([_SOURCE], tool)
+    return tool
+
+
+def build_swift(sources: list[Path], binary: Path) -> None:
+    # Written elsewhere first: an interrupted build must not leave half a program.
+    fresh = binary.with_suffix(f".{os.getpid()}")
+    errors = []
+    for sdk in _sdks():
+        command = ["swiftc", "-O", "-sdk", sdk, *map(str, sources), "-o", str(fresh)]
+        build = subprocess.run(command, capture_output=True, text=True, check=False)
+        if build.returncode == 0:
+            fresh.replace(binary)
+            return
+        errors.append(build.stderr[-600:])
     logger.error("Swift build failed: %s", "\n".join(errors))
     raise InspectionError(
         "photos_unavailable",

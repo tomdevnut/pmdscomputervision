@@ -1,274 +1,153 @@
 import Flutter
-import ModelIO
 import SceneKit
-import SceneKit.ModelIO
 import UIKit
 
-class PlyViewFactory: NSObject, FlutterPlatformViewFactory {
-    private var messenger: FlutterBinaryMessenger
+final class PlyViewFactory: NSObject, FlutterPlatformViewFactory {
+    private let messenger: FlutterBinaryMessenger
+
     init(messenger: FlutterBinaryMessenger) {
         self.messenger = messenger
         super.init()
     }
+
     func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?)
         -> FlutterPlatformView
     {
-        return PlyView(
-            frame: frame, viewIdentifier: viewId, arguments: args, binaryMessenger: messenger)
+        PlyView(frame: frame, viewId: viewId, messenger: messenger)
     }
-    public func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
-        return FlutterStandardMessageCodec.sharedInstance()
+
+    func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+        FlutterStandardMessageCodec.sharedInstance()
     }
 }
 
-class PlyView: NSObject, FlutterPlatformView {
-    private var _view: SCNView
-    private var methodChannel: FlutterMethodChannel
-    private let processingQueue = DispatchQueue(
-        label: "plyview.scene.processing", qos: .userInitiated)
-    private let confidenceDiscardThreshold: Float = 0.0  // Drop only points explicitly flagged as invalid
+/// Shows a heatmap written by the backend: a coloured surface or a point cloud.
+final class PlyView: NSObject, FlutterPlatformView {
+    private let sceneView: SCNView
+    private let methodChannel: FlutterMethodChannel
 
-    init(
-        frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?,
-        binaryMessenger messenger: FlutterBinaryMessenger
-    ) {
-        _view = SCNView(frame: frame)
+    init(frame: CGRect, viewId: Int64, messenger: FlutterBinaryMessenger) {
+        sceneView = SCNView(frame: frame)
         methodChannel = FlutterMethodChannel(
             name: "ply_viewer_\(viewId)", binaryMessenger: messenger)
         super.init()
-        createScene()
-
-        methodChannel.setMethodCallHandler({
-            [weak self] (call: FlutterMethodCall, result: @escaping FlutterResult) -> Void in
-            if call.method == "loadModel" {
-                // Ora ci aspettiamo una mappa con URL e scanId
-                guard let args = call.arguments as? [String: Any],
-                    let urlString = args["url"] as? String,
-                    let scanId = args["scanId"] as? String,
-                    let url = URL(string: urlString)
-                else {
+        sceneView.scene = SCNScene()
+        sceneView.allowsCameraControl = true
+        sceneView.autoenablesDefaultLighting = true
+        sceneView.antialiasingMode = .multisampling4X
+        sceneView.backgroundColor = UIColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1)
+        methodChannel.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "loadModel" else { return result(FlutterMethodNotImplemented) }
+            guard let arguments = call.arguments as? [String: Any],
+                let link = arguments["url"] as? String, let url = URL(string: link)
+            else {
+                return result(
+                    FlutterError(code: "INVALID_ARGS", message: "The URL is not valid", details: nil))
+            }
+            Task { @MainActor in
+                do {
+                    try await self?.load(url)
+                    result(nil)
+                } catch {
                     result(
                         FlutterError(
-                            code: "INVALID_ARGS", message: "URL/scanId are invalid", details: nil))
-                    return
+                            code: "LOAD_FAILED", message: error.localizedDescription, details: nil))
                 }
-                self?.loadModel(from: url, scanId: scanId, completion: result)
-            } else {
-                result(FlutterMethodNotImplemented)
-            }
-        })
-    }
-
-    func view() -> UIView { return _view }
-
-    private func createScene() {
-        let scene = SCNScene()
-        _view.scene = scene
-        _view.allowsCameraControl = true
-        _view.backgroundColor = UIColor.white
-        _view.autoenablesDefaultLighting = true
-        _view.showsStatistics = false
-        _view.debugOptions = []
-    }
-
-    private func loadModel(from remoteUrl: URL, scanId: String, completion: @escaping FlutterResult)
-    {
-        let fileManager: FileManager = FileManager.default
-        let cacheDirectory = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let localUrl = cacheDirectory.appendingPathComponent("\(scanId).ply")
-
-        // 1. Controlla se il file esiste già in cache
-        if fileManager.fileExists(atPath: localUrl.path) {
-            print("Loading model from cache: \(localUrl.path)")
-            self.loadScene(from: localUrl, completion: completion)
-            return
-        }
-
-        // 2. Se non esiste, scaricalo
-        print("Downloading model to cache: \(localUrl.path)")
-        let task = URLSession.shared.dataTask(with: remoteUrl) { data, response, error in
-            guard let data = data, error == nil else {
-                let errorMessage =
-                    "Failed to download model data: \(error?.localizedDescription ?? "Unknown error")"
-                completion(
-                    FlutterError(code: "DOWNLOAD_FAILED", message: errorMessage, details: nil))
-                return
-            }
-
-            // 3. Salva il file scaricato nella cache
-            do {
-                try data.write(to: localUrl)
-                // 4. Ora carica la scena dal file locale appena salvato
-                self.loadScene(from: localUrl, completion: completion)
-            } catch {
-                let errorMessage = "Failed to write cache file: \(error)"
-                completion(
-                    FlutterError(code: "CACHE_WRITE_FAILED", message: errorMessage, details: nil))
-            }
-        }
-        task.resume()
-    }
-
-    // Funzione helper per caricare la scena da un URL locale
-    private func loadScene(from localUrl: URL, completion: @escaping FlutterResult) {
-        processingQueue.async { [weak self] in
-            guard let self else { return }
-
-            let asset = MDLAsset(url: localUrl)
-            let meshes = (asset.childObjects(of: MDLMesh.self) as? [MDLMesh]) ?? []
-
-            guard !meshes.isEmpty else {
-                DispatchQueue.main.async {
-                    completion(
-                        FlutterError(
-                            code: "ASSET_EMPTY", message: "MDLAsset contains no mesh.",
-                            details: nil))
-                }
-                return
-            }
-
-            let rootNode = SCNNode()
-
-            for mesh in meshes {
-                guard let geometry = self.buildPointGeometry(from: mesh) else { continue }
-                let meshNode = SCNNode(geometry: geometry)
-                rootNode.addChildNode(meshNode)
-            }
-
-            guard !rootNode.childNodes.isEmpty else {
-                DispatchQueue.main.async {
-                    completion(
-                        FlutterError(
-                            code: "NO_POINTS",
-                            message: "No valid points found after filtering.", details: nil))
-                }
-                return
-            }
-
-            let (center, radius) = rootNode.boundingSphere
-
-            DispatchQueue.main.async {
-                self._view.scene?.rootNode.enumerateChildNodes { child, _ in
-                    child.removeFromParentNode()
-                }
-                self._view.scene?.rootNode.addChildNode(rootNode)
-
-                rootNode.enumerateChildNodes { child, _ in
-                    guard let geometry = child.geometry else { return }
-                    for element in geometry.elements {
-                        element.pointSize = 4.0
-                        element.minimumPointScreenSpaceRadius = 1.0
-                        element.maximumPointScreenSpaceRadius = 20.0
-                    }
-                }
-
-                if let cameraNode = self._view.pointOfView {
-                    cameraNode.position = SCNVector3(
-                        center.x, center.y, center.z + Float(radius) * 2.5)
-                    cameraNode.look(at: center)
-                }
-
-                completion(nil)
             }
         }
     }
 
-    private func buildPointGeometry(from mesh: MDLMesh) -> SCNGeometry? {
-        guard
-            let positionAttribute = mesh.vertexAttributeData(
-                forAttributeNamed: MDLVertexAttributePosition, as: .float3)
-        else { return nil }
+    func view() -> UIView { sceneView }
 
-        let colorAttribute = mesh.vertexAttributeData(
-            forAttributeNamed: MDLVertexAttributeColor, as: .float3)
-        let confidenceAttributeName = confidenceAttributeName(in: mesh)
-        let confidenceAttribute = confidenceAttributeName.flatMap {
-            mesh.vertexAttributeData(forAttributeNamed: $0, as: .float)
+    @MainActor private func load(_ url: URL) async throws {
+        // URLSession keeps its own cache and checks that the file has not changed.
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 else {
+            throw URLError(.badServerResponse)
         }
+        let node = try await Task.detached(priority: .userInitiated) {
+            SCNNode(geometry: Self.geometry(for: try PLY.read(data)))
+        }.value
+        guard let root = sceneView.scene?.rootNode else { return }
+        root.childNodes.forEach { $0.removeFromParentNode() }
+        root.addChildNode(node)
+        frameCamera(on: node, in: root)
+    }
 
-        var positions: [SIMD3<Float>] = []
-        positions.reserveCapacity(mesh.vertexCount)
-        var colors: [SIMD3<Float>] = []
-        if colorAttribute != nil { colors.reserveCapacity(mesh.vertexCount) }
+    @MainActor private func frameCamera(on node: SCNNode, in root: SCNNode) {
+        let (center, radius) = node.boundingSphere
+        let camera = SCNCamera()
+        camera.fieldOfView = 35
+        // Models are in millimetres: the default far plane of 100 would cut them.
+        camera.automaticallyAdjustsZRange = true
+        let cameraNode = SCNNode()
+        cameraNode.camera = camera
+        // CAD models have z pointing up.
+        let direction = simd_normalize(SIMD3<Float>(0.75, -1.15, 0.85))
+        let target = SIMD3(center.x, center.y, center.z)
+        cameraNode.simdPosition = target + direction * radius * 4
+        cameraNode.simdLook(at: target, up: SIMD3(0, 0, 1), localFront: SCNNode.simdLocalFront)
+        root.addChildNode(cameraNode)
+        sceneView.pointOfView = cameraNode
+        sceneView.defaultCameraController.target = center
+        sceneView.defaultCameraController.worldUp = SCNVector3(0, 0, 1)
+        sceneView.defaultCameraController.interactionMode = .orbitTurntable
+    }
 
-        for index in 0..<mesh.vertexCount {
-            if let confidenceAttribute {
-                let confidence = readFloat(from: confidenceAttribute, index: index)
-                if confidence <= confidenceDiscardThreshold { continue }
-            }
-
-            let position = readFloat3(from: positionAttribute, index: index)
-            if !position.x.isFinite || !position.y.isFinite || !position.z.isFinite {
-                continue
-            }
-            positions.append(position)
-
-            if let colorAttribute {
-                let color = readFloat3(from: colorAttribute, index: index)
-                colors.append(color)
-            }
+    private static func geometry(for model: PLY.Model) -> SCNGeometry {
+        func source(_ values: [SIMD3<Float>], _ semantic: SCNGeometrySource.Semantic)
+            -> SCNGeometrySource
+        {
+            SCNGeometrySource(
+                data: values.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: semantic,
+                vectorCount: values.count, usesFloatComponents: true, componentsPerVector: 3,
+                bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0,
+                dataStride: MemoryLayout<SIMD3<Float>>.stride)
         }
-
-        guard !positions.isEmpty else { return nil }
-
-        let positionData = positions.withUnsafeBufferPointer { Data(buffer: $0) }
-        let positionSource = SCNGeometrySource(
-            data: positionData, semantic: .vertex, vectorCount: positions.count,
-            usesFloatComponents: true, componentsPerVector: 3,
-            bytesPerComponent: MemoryLayout<Float>.size,
-            dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.size)
-
-        var sources: [SCNGeometrySource] = [positionSource]
-
-        if !colors.isEmpty {
-            let colorData = colors.withUnsafeBufferPointer { Data(buffer: $0) }
-            let colorSource = SCNGeometrySource(
-                data: colorData, semantic: .color, vectorCount: colors.count,
-                usesFloatComponents: true, componentsPerVector: 3,
-                bytesPerComponent: MemoryLayout<Float>.size,
-                dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.size)
-            sources.append(colorSource)
+        var sources = [source(model.positions, .vertex)]
+        if model.colors.count == model.positions.count {
+            sources.append(source(model.colors.map(linear), .color))
         }
-
-        var indices = Array(0..<positions.count).map { UInt32($0) }
-        let indicesData = indices.withUnsafeBufferPointer { Data(buffer: $0) }
-        let element = SCNGeometryElement(
-            data: indicesData, primitiveType: .point,
-            primitiveCount: positions.count, bytesPerIndex: MemoryLayout<UInt32>.size)
-
+        let isMesh = !model.triangles.isEmpty
+        let element: SCNGeometryElement
+        if isMesh {
+            sources.append(source(normals(of: model), .normal))
+            element = SCNGeometryElement(indices: model.triangles, primitiveType: .triangles)
+        } else {
+            element = SCNGeometryElement(
+                data: nil, primitiveType: .point, primitiveCount: model.positions.count,
+                bytesPerIndex: 0)
+            element.pointSize = 1
+            element.minimumPointScreenSpaceRadius = 1.5
+            element.maximumPointScreenSpaceRadius = 6
+        }
         let geometry = SCNGeometry(sources: sources, elements: [element])
         let material = SCNMaterial()
-        material.lightingModel = .constant
-        material.diffuse.contents = UIColor.white
+        material.lightingModel = isMesh ? .lambert : .constant
         material.isDoubleSided = true
         geometry.materials = [material]
-
         return geometry
     }
 
-    private func readFloat3(from attribute: MDLVertexAttributeData, index: Int) -> SIMD3<Float> {
-        let basePointer = attribute.dataStart.advanced(by: index * attribute.stride)
-        let floatPointer = basePointer.assumingMemoryBound(to: Float.self)
-        return SIMD3(floatPointer[0], floatPointer[1], floatPointer[2])
+    /// SceneKit reads vertex colours as linear light, while the file stores sRGB.
+    private static func linear(_ color: SIMD3<Float>) -> SIMD3<Float> {
+        func convert(_ value: Float) -> Float {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return SIMD3(convert(color.x), convert(color.y), convert(color.z))
     }
 
-    private func readFloat(from attribute: MDLVertexAttributeData, index: Int) -> Float {
-        let basePointer = attribute.dataStart.advanced(by: index * attribute.stride)
-        return basePointer.assumingMemoryBound(to: Float.self).pointee
-    }
-
-    private func confidenceAttributeName(in mesh: MDLMesh) -> String? {
-        guard let attributes = mesh.vertexDescriptor.attributes as? [MDLVertexAttribute] else {
-            return nil
+    private static func normals(of model: PLY.Model) -> [SIMD3<Float>] {
+        var normals = [SIMD3<Float>](repeating: .zero, count: model.positions.count)
+        for start in stride(from: 0, to: model.triangles.count, by: 3) {
+            let corners = (0..<3).map { Int(model.triangles[start + $0]) }
+            let (a, b, c) = (
+                model.positions[corners[0]], model.positions[corners[1]], model.positions[corners[2]]
+            )
+            // Not normalised, so larger triangles weigh more.
+            let normal = simd_cross(b - a, c - a)
+            corners.forEach { normals[$0] += normal }
         }
-
-        for attribute in attributes {
-            let lowered = attribute.name.lowercased()
-            if lowered.contains("confidence") {
-                return attribute.name
-            }
-        }
-
-        return nil
+        return normals.map { simd_length($0) > 0 ? simd_normalize($0) : SIMD3(0, 0, 1) }
     }
 }

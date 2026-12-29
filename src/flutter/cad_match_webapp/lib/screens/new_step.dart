@@ -15,6 +15,8 @@ class StepUpload extends StatefulWidget {
 class _StepUploadState extends State<StepUpload> {
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
+  static const _defaultTolerance = '1';
+  final _toleranceController = TextEditingController(text: _defaultTolerance);
   PlatformFile? _selectedFile;
   bool _isUploading = false;
 
@@ -22,6 +24,7 @@ class _StepUploadState extends State<StepUpload> {
   void dispose() {
     _nameController.dispose();
     _descriptionController.dispose();
+    _toleranceController.dispose();
     super.dispose();
   }
 
@@ -40,11 +43,11 @@ class _StepUploadState extends State<StepUpload> {
       FilePickerResult? result = await FilePicker.platform.pickFiles();
 
       if (result != null && result.files.isNotEmpty) {
-        if (result.files.first.extension?.toLowerCase() != 'step') {
+        if (!_isStepFile(result.files.first.name)) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Please select a .step file.'),
+                content: Text('Please select a .step or .stp file.'),
                 backgroundColor: AppColors.red,
               ),
             );
@@ -69,6 +72,11 @@ class _StepUploadState extends State<StepUpload> {
     setState(() {
       _selectedFile = null;
     });
+  }
+
+  static bool _isStepFile(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.step') || lower.endsWith('.stp');
   }
 
   String _formatFileSize(int sizeInBytes) {
@@ -96,10 +104,12 @@ class _StepUploadState extends State<StepUpload> {
       return;
     }
 
-    final fileName = _selectedFile!.name.toLowerCase();
-    if (!fileName.endsWith('.step')) {
+    final tolerance = double.tryParse(
+      _toleranceController.text.trim().replaceAll(',', '.'),
+    );
+    if (tolerance == null || !tolerance.isFinite || tolerance <= 0) {
       _showSnackbar(
-        message: 'Invalid file format. Please upload a .step file.',
+        message: 'Enter the tolerance in millimetres, for example 0.5.',
         isError: true,
       );
       return;
@@ -126,8 +136,9 @@ class _StepUploadState extends State<StepUpload> {
       final metadata = SettableMetadata(
         customMetadata: {
           'user': user.uid,
-          'name': name,
+          'step_name': name,
           'description': description,
+          'tolerance_mm': '$tolerance',
         },
       );
 
@@ -139,6 +150,7 @@ class _StepUploadState extends State<StepUpload> {
       if (mounted) {
         _nameController.clear();
         _descriptionController.clear();
+        _toleranceController.text = _defaultTolerance;
         _removeFile();
       }
     } on FirebaseException catch (e) {
@@ -184,6 +196,16 @@ class _StepUploadState extends State<StepUpload> {
                         icon: Icons.description,
                         hintText: 'Enter a description',
                         controller: _descriptionController,
+                      ),
+                      const SizedBox(height: 24),
+                      buildInputField(
+                        label: 'Tolerance (± mm)',
+                        icon: Icons.straighten,
+                        hintText: 'How far a good part may be from the model',
+                        controller: _toleranceController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
                       const SizedBox(height: 24),
                       Column(

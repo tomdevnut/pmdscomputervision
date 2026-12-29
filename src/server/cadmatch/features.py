@@ -9,11 +9,12 @@ from scipy.optimize import least_squares
 from cadmatch.cad import CadFeature, CadModel
 from cadmatch.config import InspectionConfig
 from cadmatch.deviation import PointDeviations, distance_to_sharp_edges
-from cadmatch.segmentation import IsolatedPart
+from cadmatch.segmentation import IsolatedPart, SupportPlane
 
 FeatureStatus = Literal["ok", "out", "uncertain", "missing", "not_seen"]
 
 MIN_FEATURE_POINTS = 30
+MIN_POINTS_ACROSS_HOLE = 6
 # A plane has to be visible on a reasonable share of its area to be judged.
 MIN_PLANE_AREA_SHARE = 0.004
 
@@ -42,15 +43,20 @@ class FeatureResult:
 
 
 def measure_features(
-    scan: PointDeviations, part: IsolatedPart, cad: CadModel, config: InspectionConfig
+    scan: PointDeviations,
+    part: IsolatedPart,
+    support: SupportPlane | None,
+    cad: CadModel,
+    config: InspectionConfig,
 ) -> list[FeatureResult]:
+    """Measure every plane, hole and boss. ``support`` is the table, in CAD coordinates."""
     away_from_edges = distance_to_sharp_edges(scan.foot, cad) > max(
         2 * part.spacing_mm, part.noise_mm
     )
     planes, cylinders = [], []
     for feature in cad.features:
         if feature.kind != "plane":
-            cylinders.append(_measure_cylinder(feature, scan, part, cad, config))
+            cylinders.append(_measure_cylinder(feature, scan, part, support, cad, config))
         elif feature.area_mm2 >= MIN_PLANE_AREA_SHARE * cad.area_mm2:
             use = _on_feature(feature, scan, cad) & away_from_edges
             planes.append(_measure_plane(feature, scan, use, part, config))
@@ -196,6 +202,7 @@ def _measure_cylinder(
     feature: CadFeature,
     scan: PointDeviations,
     part: IsolatedPart,
+    support: SupportPlane | None,
     cad: CadModel,
     config: InspectionConfig,
 ) -> FeatureResult:
@@ -204,8 +211,7 @@ def _measure_cylinder(
     relative = scan.points - feature.point
     along = relative @ feature.direction
     radial = np.linalg.norm(relative - np.outer(along, feature.direction), axis=1)
-    axial = np.abs(scan.normals @ feature.direction)
-    if feature.kind == "hole" and _is_filled(feature, along, radial, radius, axial, part, config):
+    if feature.kind == "hole" and _is_filled(feature, scan, along, radial, support, part, config):
         return _result(feature, "missing", "The hole is closed, or much smaller than drawn.", 0)
 
     use = _on_feature(feature, scan, cad) & (np.abs(along) < feature.length_mm / 2)
@@ -259,24 +265,29 @@ def _measure_cylinder(
 
 def _is_filled(
     feature: CadFeature,
+    scan: PointDeviations,
     along: np.ndarray,
     radial: np.ndarray,
-    radius: float,
-    axial: np.ndarray,
+    support: SupportPlane | None,
     part: IsolatedPart,
     config: InspectionConfig,
 ) -> bool:
-    """True when the scan shows a surface closing the middle of the hole.
-
-    ``axial`` says how much each point's normal lies along the hole axis. It
-    tells a surface that closes the hole from the blurred wall of a smaller one.
-    """
-    assert feature.length_mm is not None
-    core = 0.6 * radius
-    if core < 2.5 * part.spacing_mm:
-        return False
-    # Only material level with the hole counts, not the table seen through it.
+    """True when the scan shows a surface closing the middle of the hole."""
+    assert feature.length_mm is not None and feature.diameter_mm is not None
+    radius = feature.diameter_mm / 2
+    # The normal tells a surface that closes the hole from the blurred wall of a smaller one.
+    closing = np.abs(scan.normals @ feature.direction) > 0.85
     level = np.abs(along) < feature.length_mm / 2 + max(config.tolerance_mm, 2 * part.noise_mm)
-    closing = (radial < core) & level & (axial > 0.85)
-    expected = np.pi * core**2 / part.spacing_mm**2
-    return bool(closing.sum() > max(10, 0.35 * expected))
+    surface = closing & level
+    # The surface around the hole tells how many points a closed hole would have.
+    core, inner, outer = 0.6 * radius, 1.25 * radius, 2.0 * radius
+    around = int((surface & (radial > inner) & (radial < outer)).sum())
+    expected = around * core**2 / (outer**2 - inner**2)
+    if expected < MIN_POINTS_ACROSS_HOLE:
+        return False
+    inside = surface & (radial < core)
+    if support is not None and abs(float(support.normal @ feature.direction)) > 0.7:
+        # At the bottom of a through hole one sees the table, dark and badly measured.
+        middle = support.height(feature.point[None])[0]
+        inside &= support.height(scan.points) > middle
+    return bool(inside.sum() > 0.5 * expected)

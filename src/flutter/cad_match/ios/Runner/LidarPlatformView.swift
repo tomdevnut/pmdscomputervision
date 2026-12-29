@@ -1,385 +1,280 @@
 import ARKit
 import Flutter
-import Foundation
-import Metal
 import SceneKit
 import UIKit
 
-class LidarPlatformView: NSObject, FlutterPlatformView, FlutterStreamHandler {
+/// Camera view that builds a point cloud of the part from the LiDAR depth maps.
+///
+/// Points stay on this side: the app only receives progress, and the path of the
+/// finished PLY file.
+final class LidarPlatformView: NSObject, FlutterPlatformView {
     private let sceneView: ARSCNView
     private let methodChannel: FlutterMethodChannel
     private let eventChannel: FlutterEventChannel
     private var eventSink: FlutterEventSink?
-    private var lastPointsSent = CFAbsoluteTimeGetCurrent()
-    private var useSceneMesh = false
+    private let previewNode = SCNNode()
 
-    // Stato per controllare l'invio dei punti, non la sessione AR
+    /// Everything below is only touched on this queue, which ARKit also uses.
+    private let queue = DispatchQueue(label: "cadmatch.lidar.fusion", qos: .userInitiated)
+    private let fusion = PointFusion()
     private var isRecording = false
+    private var lastFrame: (time: TimeInterval, camera: simd_float4x4)?
+    private var lastReport: TimeInterval = 0
+    private var hint = Hint.ready
 
-    init(frame: CGRect, viewId: Int64, messenger: FlutterBinaryMessenger, args: [String: Any]?) {
-        self.sceneView = ARSCNView(frame: frame)
-        self.methodChannel = FlutterMethodChannel(
+    private enum Hint: String {
+        case ready, scanning, tracking, tooFast, nothingInRange, unsupported
+    }
+
+    /// Ten depth maps per second: more would only repeat the same view.
+    private let frameInterval: TimeInterval = 0.1
+    // Faster than this, the depth map and the camera position do not match any more.
+    private let maximumSpeed: Float = 0.45  // metres per second
+    private let maximumTurn: Float = 0.9  // radians per second
+
+    init(frame: CGRect, viewId: Int64, messenger: FlutterBinaryMessenger) {
+        sceneView = ARSCNView(frame: frame)
+        methodChannel = FlutterMethodChannel(
             name: "devnut.lidar/methods_\(viewId)", binaryMessenger: messenger)
-        self.eventChannel = FlutterEventChannel(
-            name: "devnut.lidar/points_\(viewId)", binaryMessenger: messenger)
+        eventChannel = FlutterEventChannel(
+            name: "devnut.lidar/events_\(viewId)", binaryMessenger: messenger)
         super.init()
-        self.eventChannel.setStreamHandler(self)
-        self.methodChannel.setMethodCallHandler(self.handle)
-        self.sceneView.delegate = self
-        self.sceneView.session.delegate = self
-        self.sceneView.automaticallyUpdatesLighting = true
-        self.sceneView.debugOptions = [ARSCNDebugOptions.showFeaturePoints]
+        eventChannel.setStreamHandler(self)
+        methodChannel.setMethodCallHandler { [weak self] call, result in
+            self?.handle(call, result)
+        }
+        sceneView.scene.rootNode.addChildNode(previewNode)
+        sceneView.session.delegateQueue = queue
+        sceneView.session.delegate = self
+        startSession(options: [])
+    }
 
-        // Avvia la sessione immediatamente per mostrare il feed della camera
-        configureAndRunSession()
+    deinit {
+        sceneView.session.pause()
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     func view() -> UIView { sceneView }
 
-    // MARK: - Stream handler
-    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
-        -> FlutterError?
-    {
-        self.eventSink = events
-        return nil
-    }
+    // MARK: - Commands from the app
 
-    func onCancel(withArguments arguments: Any?) -> FlutterError? {
-        self.eventSink = nil
-        return nil
-    }
-
-    // MARK: - Methods
-    private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         switch call.method {
         case "start":
-            // Inizia solo la registrazione dei punti
-            isRecording = true
+            setRecording(true)
             result(nil)
         case "stop":
-            // Ferma solo la registrazione dei punti, la sessione video continua
-            isRecording = false
+            setRecording(false)
             result(nil)
         case "reset":
-            reset()
+            setRecording(false)
+            queue.async { [self] in
+                fusion.reset()
+                hint = .ready
+                report()
+            }
+            previewNode.geometry = nil
+            startSession(options: [.resetTracking, .removeExistingAnchors])
             result(nil)
+        case "export":
+            export(result)
         default:
             result(FlutterMethodNotImplemented)
         }
     }
 
-    private func configureAndRunSession() {
-        #if targetEnvironment(simulator)
-            print("LiDAR non disponibile sul simulatore.")
-            return
-        #endif
-        guard ARWorldTrackingConfiguration.isSupported else { return }
-        let config = ARWorldTrackingConfiguration()
-        config.planeDetection = [.horizontal, .vertical]
-        config.environmentTexturing = .automatic
-
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
-            config.sceneReconstruction = .meshWithClassification
-            useSceneMesh = true
-        } else if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
-            config.sceneReconstruction = .mesh
-            useSceneMesh = true
-        } else {
-            useSceneMesh = false
+    private func setRecording(_ recording: Bool) {
+        // The screen must not lock in the middle of a scan.
+        UIApplication.shared.isIdleTimerDisabled = recording
+        queue.async { [self] in
+            isRecording = recording
+            lastFrame = nil
+            hint = recording ? .scanning : .ready
+            report()
         }
+    }
 
-        if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
-            config.frameSemantics.insert(.sceneDepth)
-            if #available(iOS 14.0, *),
-                ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth)
-            {
-                config.frameSemantics.insert(.smoothedSceneDepth)
+    private func export(_ result: @escaping FlutterResult) {
+        queue.async { [self] in
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString.lowercased()).ply")
+            do {
+                try PLY.write(fusion.points(), to: url)
+                DispatchQueue.main.async { result(url.path) }
+            } catch {
+                DispatchQueue.main.async {
+                    result(
+                        FlutterError(
+                            code: "EXPORT_FAILED", message: error.localizedDescription, details: nil))
+                }
             }
         }
-
-        // Avvia la sessione senza metterla in pausa
-        sceneView.session.run(config)
     }
 
-    private func reset() {
-        // Ferma la registrazione e pulisce la scena
-        isRecording = false
-        sceneView.scene.rootNode.childNodes.forEach { $0.removeFromParentNode() }
+    // MARK: - Session
 
-        if let config = sceneView.session.configuration {
-            // Riavvia la sessione per resettare il tracking
-            sceneView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
-        }
-    }
-
-    // Throttle ~10 Hz
-    private func shouldSendNow() -> Bool {
-        let now = CFAbsoluteTimeGetCurrent()
-        if now - lastPointsSent > 0.1 {
-            lastPointsSent = now
-            return true
-        }
-        return false
-    }
-
-    private func sendMeshPoints(from meshAnchor: ARMeshAnchor) {
-        guard let sink = eventSink, isRecording, shouldSendNow() else {
-            return
-        }
-
-        guard let frame = sceneView.session.currentFrame else { return }
-
-        let geometry = meshAnchor.geometry
-        let vertexCount = geometry.vertices.count
-        guard vertexCount > 0 else { return }
-
-        let vertexBuffer = geometry.vertices.buffer
-        let vertexStride = geometry.vertices.stride
-        let vertexOffset = geometry.vertices.offset
-        let transform = meshAnchor.transform
-
-        let pixelBuffer = frame.capturedImage
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-
-        guard
-            let yBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0),
-            let cbcrBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1)
-        else { return }
-
-        let buffers = ColorBuffers(
-            yPtr: yBase.assumingMemoryBound(to: UInt8.self),
-            cbcrPtr: cbcrBase.assumingMemoryBound(to: UInt8.self),
-            yWidth: CVPixelBufferGetWidthOfPlane(pixelBuffer, 0),
-            yHeight: CVPixelBufferGetHeightOfPlane(pixelBuffer, 0),
-            yBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0),
-            cbcrBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1),
-            cbcrWidth: CVPixelBufferGetWidthOfPlane(pixelBuffer, 1),
-            cbcrHeight: CVPixelBufferGetHeightOfPlane(pixelBuffer, 1)
-        )
-
-        var out = [Float32]()
-        out.reserveCapacity(vertexCount * 6)
-
-        let baseAddress = vertexBuffer.contents().advanced(by: vertexOffset)
-        for index in 0..<vertexCount {
-            let pointer = baseAddress.advanced(by: index * vertexStride)
-            let vertex = pointer.assumingMemoryBound(to: simd_float3.self).pointee
-            let worldPosition = transform * simd_float4(vertex, 1.0)
-            let colorPixel = projectToColorPixel(
-                position: worldPosition,
-                frame: frame,
-                buffers: buffers
-            )
-            let color =
-                colorPixel.flatMap {
-                    sampleColor(pixelX: $0.0, pixelY: $0.1, buffers: buffers)
-                } ?? simd_float3(repeating: 0.6)
-
-            out.append(worldPosition.x)
-            out.append(worldPosition.y)
-            out.append(worldPosition.z)
-            out.append(color.x)
-            out.append(color.y)
-            out.append(color.z)
-        }
-
-        if out.isEmpty {
-            return
-        }
-        let data = Data(bytes: out, count: out.count * MemoryLayout<Float32>.size)
-        sink(FlutterStandardTypedData(float32: data))
-    }
-
-    private func sendPointCloud(from frame: ARFrame) {
-        // Invia i punti solo se la registrazione è attiva
-        guard !useSceneMesh, let sink = eventSink, isRecording, shouldSendNow() else {
-            return
-        }
-
-        let depth: ARDepthData?
-        if #available(iOS 14.0, *) {
-            depth = frame.smoothedSceneDepth ?? frame.sceneDepth
-        } else {
-            depth = frame.sceneDepth
-        }
-        guard let depthData = depth else {
-            return
-        }
-
-        let depthMap = depthData.depthMap
-        let width = CVPixelBufferGetWidth(depthMap)
-        let height = CVPixelBufferGetHeight(depthMap)
-
-        CVPixelBufferLockBaseAddress(depthMap, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(depthMap, .readOnly) }
-
-        guard let base = CVPixelBufferGetBaseAddress(depthMap) else { return }
-        let ptr = base.bindMemory(to: Float32.self, capacity: width * height)
-
-        let intr = frame.camera.intrinsics
-        let fx = intr.columns.0.x
-        let fy = intr.columns.1.y
-        let cx = intr.columns.2.x
-        let cy = intr.columns.2.y
-        let camT = frame.camera.transform
-
-        let pixelBuffer = frame.capturedImage
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-
-        guard
-            let yBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0),
-            let cbcrBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1)
-        else { return }
-
-        let buffers = ColorBuffers(
-            yPtr: yBase.assumingMemoryBound(to: UInt8.self),
-            cbcrPtr: cbcrBase.assumingMemoryBound(to: UInt8.self),
-            yWidth: CVPixelBufferGetWidthOfPlane(pixelBuffer, 0),
-            yHeight: CVPixelBufferGetHeightOfPlane(pixelBuffer, 0),
-            yBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0),
-            cbcrBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1),
-            cbcrWidth: CVPixelBufferGetWidthOfPlane(pixelBuffer, 1),
-            cbcrHeight: CVPixelBufferGetHeightOfPlane(pixelBuffer, 1)
-        )
-
-        var out = [Float32]()
-        out.reserveCapacity(width * height * 6)
-
-        // Processa ogni pixel per ottenere la massima precisione
-        for y in 0..<height {
-            for x in 0..<width {
-                let d = ptr[y * width + x]
-                if !d.isFinite || d <= 0.0 || d > 3.0 { continue }  // fino a ~3m su LiDAR
-                let X = (Float32(x) - Float32(cx)) * d / Float32(fx)
-                let Y = (Float32(y) - Float32(cy)) * d / Float32(fy)
-                let local = simd_float4(X, Y, -d, 1.0)  // camera space (ARKit avanti = -Z)
-                let world = camT * local  // world space
-
-                let colorPixel = projectToColorPixel(
-                    position: world,
-                    frame: frame,
-                    buffers: buffers
-                )
-                let color =
-                    colorPixel.flatMap {
-                        sampleColor(pixelX: $0.0, pixelY: $0.1, buffers: buffers)
-                    } ?? simd_float3(repeating: 0.6)
-
-                out.append(world.x)
-                out.append(world.y)
-                out.append(world.z)
-                out.append(color.x)
-                out.append(color.y)
-                out.append(color.z)
+    private func startSession(options: ARSession.RunOptions) {
+        guard ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) else {
+            queue.async { [self] in
+                hint = .unsupported
+                report()
             }
-        }
-
-        if out.isEmpty {
             return
         }
-        let data = Data(bytes: out, count: out.count * MemoryLayout<Float32>.size)
-        sink(FlutterStandardTypedData(float32: data))
+        let configuration = ARWorldTrackingConfiguration()
+        // Not smoothedSceneDepth: it blends past frames, which lag behind a moving camera.
+        configuration.frameSemantics = .sceneDepth
+        sceneView.session.run(configuration, options: options)
     }
 
-    private struct ColorBuffers {
-        let yPtr: UnsafePointer<UInt8>
-        let cbcrPtr: UnsafePointer<UInt8>
-        let yWidth: Int
-        let yHeight: Int
-        let yBytesPerRow: Int
-        let cbcrBytesPerRow: Int
-        let cbcrWidth: Int
-        let cbcrHeight: Int
+    /// Runs on `queue`.
+    private func report() {
+        let status: [String: Any] = [
+            "points": fusion.reliableCount,
+            "sides": fusion.seenSides,
+            "totalSides": PointFusion.sideCount,
+            "hint": hint.rawValue,
+        ]
+        DispatchQueue.main.async { [weak self] in self?.eventSink?(status) }
     }
 
-    private func projectToColorPixel(
-        position: simd_float4,
-        frame: ARFrame,
-        buffers: ColorBuffers
-    ) -> (Int, Int)? {
-        // Il buffer della camera è sempre in orientazione landscapeRight
-        let orientation: UIInterfaceOrientation = .landscapeRight
-        let viewportSize = CGSize(
-            width: CGFloat(buffers.yWidth),
-            height: CGFloat(buffers.yHeight)
-        )
-        let projected = frame.camera.projectPoint(
-            simd_float3(position.x, position.y, position.z),
-            orientation: orientation,
-            viewportSize: viewportSize
-        )
-
-        guard projected.x.isFinite, projected.y.isFinite else { return nil }
-
-        let px = Int(projected.x.rounded())
-        let py = Int(projected.y.rounded())
-
-        if buffers.yWidth == 0 || buffers.yHeight == 0 { return nil }
-
-        let clampedX = min(max(px, 0), buffers.yWidth - 1)
-        let clampedY = min(max(py, 0), buffers.yHeight - 1)
-        return (clampedX, clampedY)
-    }
-
-    private func sampleColor(
-        pixelX: Int,
-        pixelY: Int,
-        buffers: ColorBuffers
-    ) -> simd_float3? {
-        guard
-            pixelX >= 0, pixelX < buffers.yWidth,
-            pixelY >= 0, pixelY < buffers.yHeight
-        else { return nil }
-
-        let yIndex = pixelY * buffers.yBytesPerRow + pixelX
-        let yValue = Float(buffers.yPtr[yIndex])
-
-        let cbRow = pixelY / 2
-        let cbCol = pixelX / 2
-        guard
-            cbRow >= 0, cbRow < buffers.cbcrHeight,
-            cbCol >= 0, cbCol < buffers.cbcrWidth
-        else { return nil }
-
-        let cbIndex = cbRow * buffers.cbcrBytesPerRow + cbCol * 2
-        let cb = Float(buffers.cbcrPtr[cbIndex]) - 128.0
-        let cr = Float(buffers.cbcrPtr[cbIndex + 1]) - 128.0
-
-        var r = yValue + 1.402 * cr
-        var g = yValue - 0.344136 * cb - 0.714136 * cr
-        var b = yValue + 1.772 * cb
-
-        r = max(0.0, min(255.0, r))
-        g = max(0.0, min(255.0, g))
-        b = max(0.0, min(255.0, b))
-
-        return simd_float3(Float(r / 255.0), Float(g / 255.0), Float(b / 255.0))
+    /// Show what has been captured so far, so that gaps are easy to spot.
+    private func updatePreview() {
+        let points = fusion.points()
+        guard !points.isEmpty else { return }
+        let step = max(1, points.count / 60_000)
+        let sampled = stride(from: 0, to: points.count, by: step).map { points[$0].position }
+        let source = SCNGeometrySource(
+            data: sampled.withUnsafeBufferPointer { Data(buffer: $0) },
+            semantic: .vertex, vectorCount: sampled.count, usesFloatComponents: true,
+            componentsPerVector: 3, bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.stride)
+        let element = SCNGeometryElement(
+            data: nil, primitiveType: .point, primitiveCount: sampled.count, bytesPerIndex: 0)
+        element.pointSize = 0.0015
+        element.minimumPointScreenSpaceRadius = 1.5
+        element.maximumPointScreenSpaceRadius = 4
+        let geometry = SCNGeometry(sources: [source], elements: [element])
+        geometry.firstMaterial?.lightingModel = .constant
+        geometry.firstMaterial?.diffuse.contents = UIColor(red: 0.18, green: 0.72, blue: 0.95, alpha: 1)
+        DispatchQueue.main.async { [previewNode] in previewNode.geometry = geometry }
     }
 }
 
-extension LidarPlatformView: ARSCNViewDelegate, ARSessionDelegate {
-    func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
-        guard useSceneMesh else { return }
-        for anchor in anchors {
-            if let meshAnchor = anchor as? ARMeshAnchor {
-                sendMeshPoints(from: meshAnchor)
-            }
-        }
-    }
+// MARK: - ARKit frames
 
-    func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
-        guard useSceneMesh else { return }
-        for anchor in anchors {
-            if let meshAnchor = anchor as? ARMeshAnchor {
-                sendMeshPoints(from: meshAnchor)
-            }
-        }
-    }
-
+extension LidarPlatformView: ARSessionDelegate {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        // Questo metodo viene sempre chiamato, ma l'invio dei punti è controllato da `isRecording`
-        sendPointCloud(from: frame)
+        guard isRecording else { return }
+        let elapsed = frame.timestamp - (lastFrame?.time ?? 0)
+        guard elapsed >= frameInterval else { return }
+        let steady = isSteady(frame, since: lastFrame, elapsed: Float(elapsed))
+        lastFrame = (frame.timestamp, frame.camera.transform)
+
+        if case .normal = frame.camera.trackingState {
+            if steady {
+                integrate(frame)
+                hint = fusion.center == nil ? .nothingInRange : .scanning
+            } else {
+                hint = .tooFast
+            }
+        } else {
+            hint = .tracking
+        }
+        if frame.timestamp - lastReport > 0.5 {
+            lastReport = frame.timestamp
+            report()
+            updatePreview()
+        }
+    }
+
+    private func isSteady(
+        _ frame: ARFrame, since last: (time: TimeInterval, camera: simd_float4x4)?, elapsed: Float
+    ) -> Bool {
+        guard let last else { return true }
+        let now = frame.camera.transform
+        let speed = simd_distance(now.columns.3, last.camera.columns.3) / elapsed
+        let turn = simd_quatf(now) * simd_quatf(last.camera).inverse
+        // The same rotation can be written with an angle above pi.
+        let angle = min(turn.angle, 2 * .pi - turn.angle)
+        return speed < maximumSpeed && angle / elapsed < maximumTurn
+    }
+
+    private func integrate(_ frame: ARFrame) {
+        guard let scene = frame.sceneDepth else { return }
+        let depth = scene.depthMap
+        let picture = frame.capturedImage
+        let buffers = [depth, picture] + (scene.confidenceMap.map { [$0] } ?? [])
+        buffers.forEach { CVPixelBufferLockBaseAddress($0, .readOnly) }
+        defer { buffers.forEach { CVPixelBufferUnlockBaseAddress($0, .readOnly) } }
+        guard let depthBase = CVPixelBufferGetBaseAddress(depth) else { return }
+
+        let confidence = scene.confidenceMap.flatMap { CVPixelBufferGetBaseAddress($0) }
+        let image = DepthImage(
+            width: CVPixelBufferGetWidth(depth),
+            height: CVPixelBufferGetHeight(depth),
+            depth: UnsafePointer(depthBase.assumingMemoryBound(to: Float32.self)),
+            depthStride: CVPixelBufferGetBytesPerRow(depth) / MemoryLayout<Float32>.size,
+            confidence: confidence.map { UnsafePointer($0.assumingMemoryBound(to: UInt8.self)) },
+            confidenceStride: scene.confidenceMap.map { CVPixelBufferGetBytesPerRow($0) } ?? 0,
+            intrinsics: frame.camera.intrinsics,
+            imageWidth: Int(frame.camera.imageResolution.width),
+            imageHeight: Int(frame.camera.imageResolution.height),
+            cameraToWorld: frame.camera.transform)
+        let sampler = ColorSampler(picture)
+        fusion.add(image) { sampler?.color(at: $0) ?? SIMD3(repeating: 0.6) }
+    }
+}
+
+/// Reads RGB colours from the YCbCr camera image. The buffer must stay locked.
+private struct ColorSampler {
+    private let luma: UnsafePointer<UInt8>
+    private let chroma: UnsafePointer<UInt8>
+    private let width: Int
+    private let height: Int
+    private let lumaStride: Int
+    private let chromaStride: Int
+
+    init?(_ image: CVPixelBuffer) {
+        guard CVPixelBufferGetPlaneCount(image) == 2,
+            let luma = CVPixelBufferGetBaseAddressOfPlane(image, 0),
+            let chroma = CVPixelBufferGetBaseAddressOfPlane(image, 1)
+        else { return nil }
+        self.luma = UnsafePointer(luma.assumingMemoryBound(to: UInt8.self))
+        self.chroma = UnsafePointer(chroma.assumingMemoryBound(to: UInt8.self))
+        width = CVPixelBufferGetWidth(image)
+        height = CVPixelBufferGetHeight(image)
+        lumaStride = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        chromaStride = CVPixelBufferGetBytesPerRowOfPlane(image, 1)
+    }
+
+    /// The depth map and the picture cover the same view, so 0...1 fits both.
+    func color(at position: SIMD2<Float>) -> SIMD3<Float> {
+        let x = min(max(Int(position.x * Float(width)), 0), width - 1)
+        let y = min(max(Int(position.y * Float(height)), 0), height - 1)
+        let light = Float(luma[y * lumaStride + x])
+        let pair = (y / 2) * chromaStride + (x / 2) * 2
+        let blue = Float(chroma[pair]) - 128
+        let red = Float(chroma[pair + 1]) - 128
+        let rgb = SIMD3(
+            light + 1.402 * red, light - 0.344 * blue - 0.714 * red, light + 1.772 * blue)
+        return simd_clamp(rgb / 255, SIMD3(repeating: 0), SIMD3(repeating: 1))
+    }
+}
+
+// MARK: - Progress stream
+
+extension LidarPlatformView: FlutterStreamHandler {
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+        -> FlutterError?
+    {
+        eventSink = events
+        queue.async { [weak self] in self?.report() }
+        return nil
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        eventSink = nil
+        return nil
     }
 }

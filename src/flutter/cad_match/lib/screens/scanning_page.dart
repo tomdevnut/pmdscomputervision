@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:async';
 import 'lidar_view.dart';
 import 'send_scan_page.dart';
 import '../utils.dart';
@@ -13,128 +12,75 @@ class LidarScannerScreen extends StatefulWidget {
 }
 
 class _LidarScannerScreenState extends State<LidarScannerScreen> {
-  final scannedPoints = <LidarPoint>[];
-  bool isScanning = false;
-  String? scanStatusMessage = 'Ready to scan';
-  final int recommendedPoints = 500000;
-  final int minPointsToSave = 300000;
-  Timer? uiTick;
   final _lidarKey = GlobalKey<LidarViewState>();
-  DateTime? _lastPointsAt;
+  LidarStatus _status = const LidarStatus();
+  bool _isScanning = false;
+  bool _isSaving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    uiTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() {
-          // Forza un rebuild per aggiornare l'avviso _noPointsRecently
-        });
-      }
-    });
+  void _toggleScanning() {
+    setState(() => _isScanning = !_isScanning);
+    final view = _lidarKey.currentState;
+    _isScanning ? view?.start() : view?.stop();
   }
 
-  @override
-  void dispose() {
-    uiTick?.cancel();
-    _lidarKey.currentState?.stop();
-    super.dispose();
-  }
-
-  // --- LOGICA DI CONTROLLO ---
-  void _onPoints(List<LidarPoint> pts) {
-    if (!isScanning || !mounted) return;
-    _lastPointsAt = DateTime.now();
-    scannedPoints.addAll(pts);
-    setState(() {
-      scanStatusMessage = 'Scanning...';
-    });
-  }
-
-  void toggleScanning() {
-    setState(() {
-      isScanning = !isScanning;
-      if (isScanning) {
-        scanStatusMessage = 'Scanning... Move slowly';
-        _lidarKey.currentState?.start();
-      } else {
-        scanStatusMessage = 'Scan paused';
-        _lidarKey.currentState?.stop();
-      }
-    });
-  }
-
-  void resetScan() {
+  void _reset() {
     showConfirmationDialog(
       context,
       'Are you sure you want to discard all scanned points?',
-      () {
-        if (mounted) {
-          setState(() {
-            isScanning = false;
-            scannedPoints.clear();
-            scanStatusMessage = 'Ready to scan';
-            _lastPointsAt = null;
-          });
-        }
-        _lidarKey.currentState?.reset();
-        Navigator.of(context).pop(); // Chiude la dialog
-      },
+      () async => _lidarKey.currentState?.reset(),
       title: 'Reset Scan',
       confirmText: 'Reset',
     );
   }
 
-  void _onSaveScan() {
-    if (scannedPoints.length < minPointsToSave) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('At least $minPointsToSave points are needed.'),
-          backgroundColor: AppColors.error,
+  Future<void> _save() async {
+    setState(() => _isSaving = true);
+    try {
+      final path = await _lidarKey.currentState!.export();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SendScanPage(
+            payload: widget.payload,
+            filePath: path,
+            source: ScanSource.lidar,
+          ),
         ),
       );
-      return;
+    } catch (error) {
+      debugPrint('Export failed: $error');
+      if (mounted) showMessage(context, 'The scan could not be saved. Retry.');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) =>
-            SendScanPage(payload: widget.payload, scannedPoints: scannedPoints),
-      ),
-    );
-  }
-
-  bool get _noPointsRecently {
-    if (!isScanning || _lastPointsAt == null) return false;
-    return DateTime.now().difference(_lastPointsAt!).inSeconds >= 2;
   }
 
   void _cancelScan() {
-    if (scannedPoints.isNotEmpty) {
-      showConfirmationDialog(
-        context,
-        'Are you sure you want to cancel this scan and discard all points?',
-        () {
-          Navigator.of(context).pop(); // Chiude la dialog
-          Navigator.of(context).pop(); // Torna alla pagina precedente
-        },
-        title: 'Cancel Scan',
-        confirmText: 'Discard',
-      );
-    } else {
+    if (_status.points == 0) {
       Navigator.of(context).pop();
+      return;
     }
+    showConfirmationDialog(
+      context,
+      'Are you sure you want to cancel this scan and discard all points?',
+      () => Navigator.of(context).pop(),
+      title: 'Cancel Scan',
+      confirmText: 'Discard',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final progress = (scannedPoints.length / recommendedPoints).clamp(0.0, 1.0);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          LidarView(key: _lidarKey, onPoints: _onPoints),
+          LidarView(
+            key: _lidarKey,
+            onStatus: (status) => setState(() => _status = status),
+          ),
           _buildHeader(),
-          _buildFooter(progress),
+          _buildFooter(),
         ],
       ),
     );
@@ -184,7 +130,7 @@ class _LidarScannerScreenState extends State<LidarScannerScreen> {
     );
   }
 
-  Widget _buildFooter(double progress) {
+  Widget _buildFooter() {
     return Positioned(
       bottom: 0,
       left: 0,
@@ -201,82 +147,43 @@ class _LidarScannerScreenState extends State<LidarScannerScreen> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.only(top: 24),
-            child: Column(
-              children: [
-                if (_noPointsRecently) _buildWarningBanner(),
-
-                _buildStatusInfo(progress),
-
-                _buildControls(),
-              ],
-            ),
+            child: Column(children: [_buildStatusInfo(), _buildControls()]),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildWarningBanner() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      margin: const EdgeInsets.only(bottom: 12, left: 24, right: 24),
-      decoration: BoxDecoration(
-        color: AppColors.warning,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.warning),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: const [
-          Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 18),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'No new points. Get closer or check for obstacles.',
-              style: TextStyle(color: AppColors.warning, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusInfo(double progress) {
+  Widget _buildStatusInfo() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24.0),
       child: Column(
         children: [
           Text(
-            scanStatusMessage ?? '',
-            style: const TextStyle(color: Colors.white, fontSize: 16),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Text(
-                '${scannedPoints.length}',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              Text(
-                ' / $recommendedPoints recommended points',
-                style: const TextStyle(color: Colors.white70, fontSize: 16),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: progress,
-            backgroundColor: AppColors.buttonTextSemiTransparent,
-            valueColor: AlwaysStoppedAnimation<Color>(
-              progress > 0.9 ? AppColors.success : AppColors.primary,
+            _status.message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
             ),
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: _status.sides / _status.totalSides,
+            backgroundColor: AppColors.buttonTextSemiTransparent,
+            color: _status.sides == _status.totalSides
+                ? AppColors.success
+                : AppColors.secondary,
             minHeight: 6,
             borderRadius: BorderRadius.circular(3),
+            semanticsLabel: 'Sides scanned',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${_status.sides} of ${_status.totalSides} sides, '
+            '${_status.points} points',
+            style: const TextStyle(color: Colors.white, fontSize: 14),
           ),
         ],
       ),
@@ -292,15 +199,15 @@ class _LidarScannerScreenState extends State<LidarScannerScreen> {
         children: [
           _buildSideButton(
             icon: Icons.refresh_rounded,
-            onPressed: isScanning ? null : resetScan,
+            onPressed: _isScanning || _status.points == 0 ? null : _reset,
             label: 'Reset',
           ),
           _buildMainScanButton(),
           _buildSideButton(
             icon: Icons.check_rounded,
-            onPressed: isScanning || scannedPoints.length < minPointsToSave
+            onPressed: _isScanning || _isSaving || !_status.canSave
                 ? null
-                : _onSaveScan,
+                : _save,
             label: 'Save',
           ),
         ],
@@ -309,30 +216,34 @@ class _LidarScannerScreenState extends State<LidarScannerScreen> {
   }
 
   Widget _buildMainScanButton() {
-    return GestureDetector(
-      onTap: toggleScanning,
-      child: Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadows,
-              blurRadius: 10,
-              spreadRadius: 2,
-            ),
-          ],
-        ),
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: isScanning ? 32 : 70,
-            height: isScanning ? 32 : 70,
-            decoration: BoxDecoration(
-              color: AppColors.error,
-              borderRadius: BorderRadius.circular(isScanning ? 8 : 35),
+    return Semantics(
+      button: true,
+      label: _isScanning ? 'Pause' : 'Scan',
+      child: GestureDetector(
+        onTap: _status.hint == 'unsupported' ? null : _toggleScanning,
+        child: Container(
+          width: 80,
+          height: 80,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.shadows,
+                blurRadius: 10,
+                spreadRadius: 2,
+              ),
+            ],
+          ),
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: _isScanning ? 32 : 70,
+              height: _isScanning ? 32 : 70,
+              decoration: BoxDecoration(
+                color: AppColors.error,
+                borderRadius: BorderRadius.circular(_isScanning ? 8 : 35),
+              ),
             ),
           ),
         ),

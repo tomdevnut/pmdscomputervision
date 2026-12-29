@@ -1,22 +1,41 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:cad_match_webapp/scan_result.dart';
+import 'package:cad_match_webapp/shared_utils.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cad_match_webapp/main.dart';
-
 void main() {
-  testWidgets('Login page loads correctly', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('reads what the backend writes', () {
+    final file = File('../cad_match/test/fixtures/stats.json');
+    final result = ScanResult.fromMap(
+      jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
+    );
+    expect(result.verdict, Verdict.fail);
+    expect(result.reasons, isNotEmpty);
+    expect(formatMm(-0.456, signed: true), '−0.46 mm');
+  });
 
-    // Verify that the login page elements are present
-    expect(find.text('CADmatch'), findsOneWidget);
-    expect(find.text('Welcome Back'), findsOneWidget);
-    expect(find.text('Sign In'), findsOneWidget);
+  testWidgets('confirmation runs the action once', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showConfirmationDialog(
+              context: context,
+              onConfirm: () => calls++,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('YES'));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
   });
 }

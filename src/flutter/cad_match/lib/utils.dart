@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 class AppColors {
@@ -46,6 +48,9 @@ class AppColors {
   static const Color error = Color(0xFFD94451); // Rosso per errori
   static const Color success = Color(0xFF03A411); // Verde per successi
   static const Color warning = Color(0xFFFFDB3B); // Giallo per avvisi
+  static const Color warningText = Color(
+    0xFF8A5A00,
+  ); // Il giallo non si legge su sfondo chiaro
 }
 
 Widget buildButton(
@@ -99,7 +104,7 @@ String getStatusString(int status) {
     case 2:
       return 'Completed';
     case 1:
-      return 'Sent to server';
+      return 'Processing';
     case 0:
       return 'Received';
     default:
@@ -107,79 +112,61 @@ String getStatusString(int status) {
   }
 }
 
+void showMessage(BuildContext context, String message, {bool isError = true}) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        message,
+        style: const TextStyle(color: AppColors.buttonText),
+      ),
+      backgroundColor: isError ? AppColors.error : AppColors.success,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+  );
+}
+
+/// Ask before doing something. [onConfirm] runs after the dialog has closed, so
+/// it may navigate freely; if it throws, the user is told.
 Future<void> showConfirmationDialog(
   BuildContext context,
   String message,
-  Function onConfirm, {
+  FutureOr<void> Function() onConfirm, {
   String title = 'Confirm Deletion',
   String confirmText = 'Delete',
   String cancelText = 'Cancel',
-  bool pop = true,
-}) {
-  return showDialog<void>(
+}) async {
+  final confirmed = await showDialog<bool>(
     context: context,
-    barrierDismissible: false,
-    builder: (BuildContext dialogContext) {
-      return AlertDialog(
-        title: Text(title, style: TextStyle(color: AppColors.textPrimary)),
-        content: Text(message, style: TextStyle(color: AppColors.textHint)),
-        backgroundColor: AppColors.cardBackground,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-            },
-            style: TextButton.styleFrom(foregroundColor: AppColors.textPrimary),
-            child: Text(cancelText),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: Text(confirmText),
-            onPressed: () async {
-              try {
-                await onConfirm();
-                if (dialogContext.mounted) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Success!',
-                        style: TextStyle(color: AppColors.buttonText),
-                      ),
-                      backgroundColor: AppColors.success,
-                      behavior: SnackBarBehavior.floating,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  );
-                  Navigator.of(dialogContext).pop();
-                  if (pop) Navigator.of(context).pop();
-                }
-              } catch (e) {
-                if (dialogContext.mounted) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Failed: $e',
-                        style: TextStyle(color: AppColors.buttonText),
-                      ),
-                      backgroundColor: AppColors.error,
-                      behavior: SnackBarBehavior.floating,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                    ),
-                  );
-                  Navigator.of(dialogContext).pop();
-                }
-              }
-            },
-          ),
-        ],
-      );
-    },
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title, style: const TextStyle(color: AppColors.textPrimary)),
+      content: Text(
+        message,
+        style: const TextStyle(color: AppColors.textSecondary),
+      ),
+      backgroundColor: AppColors.cardBackground,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          style: TextButton.styleFrom(foregroundColor: AppColors.textPrimary),
+          child: Text(cancelText),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          child: Text(confirmText),
+        ),
+      ],
+    ),
   );
+  if (confirmed != true) return;
+  try {
+    await onConfirm();
+  } catch (error) {
+    debugPrint('Confirmed action failed: $error');
+    if (context.mounted) showMessage(context, 'Something went wrong. Retry.');
+  }
 }
 
 /// Costruisce una card rettangolare per un elemento nella lista delle scansioni.

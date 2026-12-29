@@ -119,7 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
         const SizedBox(height: 12),
-        if (widget.level > 0)
+        if (widget.level >= 2)
           buildListItem(
             title: 'Clean all scans',
             icon: Icons.delete_forever,
@@ -136,7 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             },
           ),
-        if (widget.level > 0) const SizedBox(height: 12),
+        if (widget.level >= 2) const SizedBox(height: 12),
         buildListItem(
           title: 'Logout',
           hasArrow: false,

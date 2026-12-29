@@ -157,7 +157,8 @@ def overall_size_error(surface: SurfaceDeviations) -> float:
     """How much bigger the whole part is than the CAD model, as a fraction.
 
     A uniform error points to the scale of the scan, or to shrinkage of the
-    material, and not to a local defect.
+    material, and not to a local defect. Returns 0 when growth does not explain
+    at least half of the deviations.
     """
     use = surface.judged
     if use.sum() < 100:
@@ -173,7 +174,8 @@ def overall_size_error(surface: SurfaceDeviations) -> float:
         solution, *_ = np.linalg.lstsq(design[keep], deviation[keep], rcond=None)
         residual = np.abs(deviation - design @ solution)
         keep = residual <= max(3 * 1.4826 * float(np.median(residual[keep])), 1e-6)
-    return float(solution[0])
+    explained = np.median(residual) < 0.5 * np.median(np.abs(deviation))
+    return float(solution[0]) if explained else 0.0
 
 
 def distance_to_sharp_edges(points: np.ndarray, cad: CadModel) -> np.ndarray:

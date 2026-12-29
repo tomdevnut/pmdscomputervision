@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'scanning_page.dart';
+import 'send_scan_page.dart';
+import '../object_capture.dart';
 import '../utils.dart';
 
 class AddScanPage extends StatefulWidget {
@@ -18,6 +21,8 @@ class _AddScanPageState extends State<AddScanPage> {
   String? _selectedStepName;
   Stream<QuerySnapshot>? _stepsStream;
   bool _isStarting = false;
+  bool _canCapturePhotos = false;
+  ScanSource _source = ScanSource.lidar;
 
   @override
   void initState() {
@@ -26,6 +31,13 @@ class _AddScanPageState extends State<AddScanPage> {
         .collection('steps')
         .orderBy('name')
         .snapshots();
+    ObjectCapture.isSupported().then((supported) {
+      if (!mounted || !supported) return;
+      setState(() {
+        _canCapturePhotos = true;
+        _source = ScanSource.photogrammetry;
+      });
+    });
   }
 
   @override
@@ -73,15 +85,61 @@ class _AddScanPageState extends State<AddScanPage> {
       'stepName': _selectedStepName,
     };
 
-    await Future.delayed(const Duration(milliseconds: 300));
-
-    if (mounted) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (context) => LidarScannerScreen(payload: payload),
-        ),
+    if (_source == ScanSource.photogrammetry) {
+      await _capturePhotos(payload);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => LidarScannerScreen(payload: payload)),
       );
     }
+    if (mounted) setState(() => _isStarting = false);
+  }
+
+  Future<void> _capturePhotos(Map<String, dynamic> payload) async {
+    try {
+      final path = await ObjectCapture.capture();
+      if (path == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SendScanPage(
+            payload: payload,
+            filePath: path,
+            source: ScanSource.photogrammetry,
+          ),
+        ),
+      );
+    } on PlatformException catch (error) {
+      debugPrint('Capture failed: ${error.message}');
+      if (mounted) {
+        showMessage(
+          context,
+          'The 3D model could not be built. Try again with more light.',
+        );
+      }
+    }
+  }
+
+  Widget _buildMethodPicker() {
+    return RadioGroup<ScanSource>(
+      groupValue: _source,
+      onChanged: (value) => setState(() => _source = value ?? _source),
+      child: const Column(
+        children: [
+          RadioListTile(
+            value: ScanSource.photogrammetry,
+            title: Text('Guided photos'),
+            subtitle: Text('About 5 minutes. Precise: use it to measure.'),
+          ),
+          RadioListTile(
+            value: ScanSource.lidar,
+            title: Text('LiDAR scan'),
+            subtitle: Text(
+              'About 1 minute. Only finds errors larger than 3 mm.',
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -230,6 +288,10 @@ class _AddScanPageState extends State<AddScanPage> {
                           );
                         },
                       ),
+                      if (_canCapturePhotos) ...[
+                        const SizedBox(height: 24),
+                        _buildMethodPicker(),
+                      ],
                     ],
                   ),
                 ),

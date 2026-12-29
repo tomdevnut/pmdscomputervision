@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../scan_result.dart';
 import '../shared_utils.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -28,23 +29,14 @@ class _StatisticsState extends State<Statistics> {
         .get();
   }
 
-  Future<void> downloadFile() async {
+  Future<void> _openFile(String suffix) async {
     try {
       final ref = FirebaseStorage.instance.ref().child(
-        'comparisons/${widget.scanid}.ply',
+        'comparisons/${widget.scanid}$suffix',
       );
       final url = await ref.getDownloadURL();
 
       openUrl(url, '_blank');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('File download started successfully.'),
-            backgroundColor: AppColors.green,
-          ),
-        );
-      }
     } on FirebaseException catch (e) {
       if (e.code == 'object-not-found') {
         if (mounted) {
@@ -116,156 +108,197 @@ class _StatisticsState extends State<Statistics> {
                 );
               }
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  buildTopBar(context, title: 'SCAN STATISTICS'),
-                  const SizedBox(height: 24),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (constraints.maxWidth > 800) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  buildInfoField(
-                                    label: 'Accuracy',
-                                    value:
-                                        '${(statistics['accuracy'] ?? 'N/A')}',
-                                    icon: Icons.check_circle,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildInfoField(
-                                    label: 'Average Deviation',
-                                    value:
-                                        '${(statistics['avg_deviation'] ?? 'N/A')}',
-                                    icon: Icons.stacked_line_chart,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildInfoField(
-                                    label: 'Maximum Deviation',
-                                    value:
-                                        '${(statistics['max_deviation'] ?? 'N/A')}',
-                                    icon: Icons.arrow_circle_up,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 24),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  buildInfoField(
-                                    label: 'Minimum Deviation',
-                                    value:
-                                        '${(statistics['min_deviation'] ?? 'N/A')}',
-                                    icon: Icons.arrow_circle_down,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildInfoField(
-                                    label: 'Standard Deviation',
-                                    value:
-                                        '${(statistics['std_deviation'] ?? 'N/A')}',
-                                    icon: Icons.analytics,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildInfoField(
-                                    label:
-                                        'Percentage of Points within Tolerance',
-                                    value: '${(statistics['ppwt'] ?? 'N/A')}',
-                                    icon: Icons.percent,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      } else {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            buildInfoField(
-                              label: 'Accuracy',
-                              value: '${(statistics['accuracy'] ?? 'N/A')}',
-                              icon: Icons.check_circle,
-                            ),
-                            const SizedBox(height: 24),
-                            buildInfoField(
-                              label: 'Average Deviation',
-                              value:
-                                  '${(statistics['avg_deviation'] ?? 'N/A')}',
-                              icon: Icons.stacked_line_chart,
-                            ),
-                            const SizedBox(height: 24),
-                            buildInfoField(
-                              label: 'Maximum Deviation',
-                              value:
-                                  '${(statistics['max_deviation'] ?? 'N/A')}',
-                              icon: Icons.arrow_circle_up,
-                            ),
-                            const SizedBox(height: 24),
-                            buildInfoField(
-                              label: 'Minimum Deviation',
-                              value:
-                                  '${(statistics['min_deviation'] ?? 'N/A')}',
-                              icon: Icons.arrow_circle_down,
-                            ),
-                            const SizedBox(height: 24),
-                            buildInfoField(
-                              label: 'Standard Deviation',
-                              value:
-                                  '${(statistics['std_deviation'] ?? 'N/A')}',
-                              icon: Icons.analytics,
-                            ),
-                            const SizedBox(height: 24),
-                            buildInfoField(
-                              label: 'Percentage of Points within Tolerance',
-                              value: '${(statistics['ppwt'] ?? 'N/A')}',
-                              icon: Icons.percent,
-                            ),
-                          ],
-                        );
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 40),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      const SizedBox(width: 12),
-                      buildButton(
-                        label: 'Download Compared File',
-                        icon: Icons.download,
-                        onTap: () {
-                          downloadFile();
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      buildButton(
-                        label: 'Open 3D Viewer',
-                        icon: Icons.view_in_ar,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  ThreeViewerPage(id: widget.scanid),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              );
+              return _buildResult(ScanResult.fromMap(statistics));
             },
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildResult(ScanResult result) {
+    final figures = [
+      ('Surface Within Tolerance', formatPercent(result.conformity)),
+      ('Surface Scanned', formatPercent(result.coverage)),
+      ('Tolerance', '± ${formatMm(result.tolerance)}'),
+      ('Measuring Uncertainty', '± ${formatMm(result.uncertainty)}'),
+      ('Average Deviation', formatMm(result.average, signed: true)),
+      ('Most Material Missing', formatMm(result.minimum, signed: true)),
+      ('Most Extra Material', formatMm(result.maximum, signed: true)),
+      ('Standard Deviation', formatMm(result.standardDeviation)),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        buildTopBar(context, title: 'SCAN STATISTICS'),
+        const SizedBox(height: 24),
+        _buildVerdict(result),
+        const SizedBox(height: 24),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _buildAction('Open 3D Viewer', Icons.view_in_ar, () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ThreeViewerPage(
+                    id: widget.scanid,
+                    tolerance: result.tolerance ?? 1,
+                  ),
+                ),
+              );
+            }),
+            _buildAction(
+              'Open Report',
+              Icons.description,
+              () => _openFile('.report.html'),
+            ),
+            _buildAction(
+              'Download Heatmap',
+              Icons.download,
+              () => _openFile('.ply'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 32),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth > 800 ? 4 : 2;
+            final width =
+                (constraints.maxWidth - 24.0 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 24,
+              runSpacing: 24,
+              children: [
+                for (final (label, value) in figures)
+                  SizedBox(width: width, child: _buildFigure(label, value)),
+              ],
+            );
+          },
+        ),
+        if (result.features.isNotEmpty) ...[
+          const SizedBox(height: 40),
+          _buildFeatures(result.features),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAction(String label, IconData icon, VoidCallback onTap) {
+    // buildButton fills the width it gets; here it must stay as wide as its text.
+    return IntrinsicWidth(
+      child: buildButton(label: label, icon: icon, onTap: onTap),
+    );
+  }
+
+  Widget _buildVerdict(ScanResult result) {
+    final (icon, color) = switch (result.verdict) {
+      Verdict.pass => (Icons.check_circle, AppColors.green),
+      Verdict.fail => (Icons.cancel, AppColors.red),
+      _ => (Icons.help, AppColors.yellowText),
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  result.verdict?.label ?? 'No verdict for this scan',
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final line in [...result.reasons, ...result.warnings])
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(line, style: const TextStyle(fontSize: 16)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFigure(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeatures(List<FeatureCheck> features) {
+    Color statusColor(FeatureCheck feature) => feature.isBad
+        ? AppColors.red
+        : feature.status == 'ok'
+        ? AppColors.green
+        : AppColors.textSecondary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Holes, bosses and planes',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        for (final feature in features) ...[
+          const Divider(height: 1, color: AppColors.borderGray),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 110,
+                  child: Text(
+                    feature.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                SizedBox(
+                  width: 90,
+                  child: Text(
+                    feature.statusLabel,
+                    style: TextStyle(
+                      color: statusColor(feature),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Expanded(child: Text(feature.details)),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

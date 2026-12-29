@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'single_scan.dart';
+import '../scan_result.dart';
 import '../shared_utils.dart';
 import 'package:intl/intl.dart';
 
@@ -22,6 +23,7 @@ class ScansPage extends StatelessWidget {
         scansStream = FirebaseFirestore.instance
             .collection('scans')
             .where('user', isEqualTo: user.uid)
+            .orderBy('timestamp', descending: true)
             .snapshots();
       } else {
         // Gestisci il caso in cui l'utente non è autenticato ma il livello è 0
@@ -29,7 +31,10 @@ class ScansPage extends StatelessWidget {
       }
     } else {
       // Per i livelli 1 e 2, mostra tutte le scansioni
-      scansStream = FirebaseFirestore.instance.collection('scans').snapshots();
+      scansStream = FirebaseFirestore.instance
+          .collection('scans')
+          .orderBy('timestamp', descending: true)
+          .snapshots();
     }
 
     return Column(
@@ -86,7 +91,8 @@ class ScansPage extends StatelessWidget {
                   final title = scanData['name'] as String? ?? 'No Name';
                   final timestamp = scanData['timestamp'] as Timestamp?;
                   final status = scanData['status'] as int? ?? -1;
-                  final statusText = getStatusText(status);
+                  final verdict = Verdict.parse(scanData['verdict']);
+                  final statusText = verdict?.label ?? getStatusText(status);
 
                   String subtitle;
                   if (timestamp != null) {
@@ -104,7 +110,11 @@ class ScansPage extends StatelessWidget {
                     child: buildListItem(
                       title: title,
                       subtitle: subtitle,
-                      icon: status == 2
+                      icon: verdict == Verdict.fail
+                          ? Icons.cancel
+                          : verdict == Verdict.inconclusive
+                          ? Icons.help
+                          : status == 2
                           ? Icons.check_circle
                           : (status == -1
                                 ? Icons.error
@@ -112,7 +122,11 @@ class ScansPage extends StatelessWidget {
                                 ? Icons.hourglass_top_rounded
                                 : Icons.cloud_done),
                       hasArrow: true,
-                      iconColor: status == 2
+                      iconColor: verdict == Verdict.fail
+                          ? AppColors.red
+                          : verdict == Verdict.inconclusive
+                          ? AppColors.yellowText
+                          : status == 2
                           ? AppColors.green
                           : (status == -1 ? AppColors.red : (AppColors.yellow)),
                       onTap: () {

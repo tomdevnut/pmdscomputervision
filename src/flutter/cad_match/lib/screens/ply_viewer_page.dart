@@ -5,7 +5,10 @@ import '../utils.dart';
 
 class PlyViewerPage extends StatefulWidget {
   final String scanId;
-  const PlyViewerPage({super.key, required this.scanId});
+
+  /// Tolerance of the inspection in mm: the colours saturate at twice this value.
+  final double? tolerance;
+  const PlyViewerPage({super.key, required this.scanId, this.tolerance});
 
   @override
   State<PlyViewerPage> createState() => _PlyViewerPageState();
@@ -20,16 +23,14 @@ class _PlyViewerPageState extends State<PlyViewerPage> {
     _plyUrlFuture = _getPlyUrl();
   }
 
+  /// The coloured CAD surface, or the coloured points for older scans.
   Future<String> _getPlyUrl() async {
+    final folder = FirebaseStorage.instance.ref('comparisons');
     try {
-      final ref = FirebaseStorage.instance.ref(
-        'comparisons/${widget.scanId}.ply',
-      );
-      final url = await ref.getDownloadURL();
-      return url;
-    } catch (e) {
-      debugPrint("Errore nel recuperare l'URL del file PLY: $e");
-      throw Exception('Could not get model URL.');
+      return await folder.child('${widget.scanId}.cad.ply').getDownloadURL();
+    } on FirebaseException catch (error) {
+      if (error.code != 'object-not-found') rethrow;
+      return folder.child('${widget.scanId}.ply').getDownloadURL();
     }
   }
 
@@ -80,9 +81,11 @@ class _PlyViewerPageState extends State<PlyViewerPage> {
                     ),
                   );
                 }
-                return PlyViewer(
-                  modelUrl: snapshot.data!,
-                  scanId: widget.scanId,
+                return Column(
+                  children: [
+                    Expanded(child: PlyViewer(modelUrl: snapshot.data!)),
+                    DeviationLegend(tolerance: widget.tolerance),
+                  ],
                 );
               },
             ),
@@ -95,8 +98,7 @@ class _PlyViewerPageState extends State<PlyViewerPage> {
 
 class PlyViewer extends StatefulWidget {
   final String modelUrl;
-  final String scanId;
-  const PlyViewer({super.key, required this.modelUrl, required this.scanId});
+  const PlyViewer({super.key, required this.modelUrl});
 
   @override
   State<PlyViewer> createState() => _PlyViewerState();
@@ -104,6 +106,7 @@ class PlyViewer extends StatefulWidget {
 
 class _PlyViewerState extends State<PlyViewer> {
   bool _isNativeLoading = true;
+  bool _hasFailed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -119,25 +122,28 @@ class _PlyViewerState extends State<PlyViewer> {
           onPlatformViewCreated: (int id) async {
             final channel = MethodChannel('ply_viewer_$id');
             try {
-              await channel.invokeMethod('loadModel', {
-                'url': widget.modelUrl,
-                'scanId': widget.scanId,
-              });
+              await channel.invokeMethod('loadModel', {'url': widget.modelUrl});
               if (mounted) {
                 setState(() {
                   _isNativeLoading = false;
                 });
               }
             } catch (e) {
-              debugPrint("Errore dal lato nativo: $e");
+              debugPrint('Native viewer: $e');
               if (mounted) {
                 setState(() {
                   _isNativeLoading = false;
+                  _hasFailed = true;
                 });
               }
             }
           },
         ),
+        if (_hasFailed)
+          const Text(
+            'Failed to load 3D model.',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
         if (_isNativeLoading)
           Container(
             color: AppColors.backgroundColor.withAlpha(128),
@@ -146,6 +152,59 @@ class _PlyViewerState extends State<PlyViewer> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Same colours as src/server/cadmatch/palette.py.
+class DeviationLegend extends StatelessWidget {
+  final double? tolerance;
+  const DeviationLegend({super.key, this.tolerance});
+
+  static const _colors = [
+    Color(0xFF163E94),
+    Color(0xFF4285D6),
+    Color(0xFFA8C8E2),
+    Color(0xFFDEE0DB),
+    Color(0xFFF0C4A0),
+    Color(0xFFE2703A),
+    Color(0xFF9E181E),
+  ];
+  static const _stops = [0.0, 0.225, 0.375, 0.5, 0.625, 0.775, 1.0];
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(color: AppColors.textSecondary, fontSize: 13);
+    final limit = tolerance == null
+        ? ''
+        : ' ${(2 * tolerance!).toStringAsFixed(1)} mm';
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 12,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(3),
+                gradient: const LinearGradient(colors: _colors, stops: _stops),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Missing$limit', style: style),
+                const Text('As drawn', style: style),
+                Text('Extra$limit', style: style),
+              ],
+            ),
+            const Text('Dark grey: not scanned', style: style),
+          ],
+        ),
+      ),
     );
   }
 }

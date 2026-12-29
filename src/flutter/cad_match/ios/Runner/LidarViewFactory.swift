@@ -14,6 +14,6 @@ class LidarViewFactory: NSObject, FlutterPlatformViewFactory {
         -> FlutterPlatformView
     {
         return LidarPlatformView(
-            frame: frame, viewId: viewId, messenger: messenger, args: args as? [String: Any])
+            frame: frame, viewId: viewId, messenger: messenger)
     }
 }

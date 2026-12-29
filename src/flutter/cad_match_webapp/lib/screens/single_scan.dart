@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -10,8 +12,8 @@ import 'package:intl/intl.dart';
 external void openUrl(String url, String target);
 
 // Funzioni per recuperare dati utente e step in modo asincrono
-Future<String> getUsername(String userId) async {
-  if (userId.isEmpty) {
+Future<String> getUsername(String? userId) async {
+  if (userId == null || userId.isEmpty) {
     return 'Unknown User';
   }
   try {
@@ -29,8 +31,8 @@ Future<String> getUsername(String userId) async {
   return 'Unknown User';
 }
 
-Future<String> getStepName(String stepId) async {
-  if (stepId.isEmpty) {
+Future<String> getStepName(String? stepId) async {
+  if (stepId == null || stepId.isEmpty) {
     return 'Unknown or Deleted Step';
   }
   try {
@@ -57,42 +59,50 @@ class SingleScan extends StatefulWidget {
 }
 
 class _SingleScanState extends State<SingleScan> {
-  // Variabili di stato con valori iniziali
   bool isCompleted = false;
   bool canDelete = false;
-  late Future<DocumentSnapshot> _scanDataFuture;
-  // Nuove variabili per salvare i dati asincroni
   String _username = 'Loading...';
   String _stepName = 'Loading...';
+
+  /// Live, so that status and progress move while the page is open.
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _scanStream =
+      FirebaseFirestore.instance
+          .collection('scans')
+          .doc(widget.scanid)
+          .snapshots()
+          .asBroadcastStream();
+  late final StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>
+  _scanUpdates;
 
   @override
   void initState() {
     super.initState();
-    _scanDataFuture = _fetchScanData();
-    _scanDataFuture.then((snapshot) async {
-      if (mounted && snapshot.exists) {
-        final data = snapshot.data() as Map<String, dynamic>;
-        final int status = data['status'] ?? -1;
-
-        // Recupera i nomi utente e step in modo asincrono
-        final username = await getUsername(data['user']);
-        final stepName = await getStepName(data['step']);
-
-        setState(() {
-          isCompleted = status == 2;
-          canDelete = status == -1 || status == 2;
-          _username = username;
-          _stepName = stepName;
-        });
-      }
-    });
+    _scanUpdates = _scanStream.listen((snapshot) {
+      final data = snapshot.data();
+      if (data == null || !mounted) return;
+      final int status = data['status'] ?? -1;
+      setState(() {
+        isCompleted = status == 2;
+        canDelete = status == -1 || status == 2;
+      });
+      if (_username == 'Loading...') _loadNames(data);
+    }, onError: (Object error) => debugPrint('Scan updates: $error'));
   }
 
-  Future<DocumentSnapshot> _fetchScanData() async {
-    return FirebaseFirestore.instance
-        .collection('scans')
-        .doc(widget.scanid)
-        .get();
+  @override
+  void dispose() {
+    _scanUpdates.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNames(Map<String, dynamic> scan) async {
+    final username = await getUsername(scan['user']);
+    final stepName = await getStepName(scan['step']);
+    if (!mounted) return;
+    setState(() {
+      _username = username;
+      _stepName = stepName;
+    });
   }
 
   Future<void> _deleteScan() async {
@@ -225,8 +235,8 @@ class _SingleScanState extends State<SingleScan> {
             children: [
               buildTopBar(context, title: 'SCAN INFO'),
               const SizedBox(height: 24),
-              FutureBuilder<DocumentSnapshot>(
-                future: _scanDataFuture,
+              StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                stream: _scanStream,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
@@ -237,7 +247,7 @@ class _SingleScanState extends State<SingleScan> {
                   } else if (snapshot.hasError) {
                     return Center(child: Text('Error: ${snapshot.error}'));
                   } else if (snapshot.hasData && snapshot.data!.exists) {
-                    final data = snapshot.data!.data() as Map<String, dynamic>;
+                    final data = snapshot.data!.data()!;
                     final int status = data['status'] ?? -1;
 
                     return LayoutBuilder(
@@ -267,8 +277,12 @@ class _SingleScanState extends State<SingleScan> {
                           const SizedBox(height: 24),
                           buildInfoField(
                             label: 'Status',
-                            value: getStatusText(status),
-                            icon: Icons.check_circle,
+                            value:
+                                data['error'] as String? ??
+                                getStatusText(status),
+                            icon: status == -1
+                                ? Icons.error
+                                : Icons.check_circle,
                           ),
                           const SizedBox(height: 24),
                           buildInfoField(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -7,7 +9,7 @@ import 'firebase_options.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'screens/main_page.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import '../utils.dart';
+import 'utils.dart';
 
 const String kSaveFcmTokenUrl =
     'https://save-fcm-token-5ja5umnfkq-ey.a.run.app';
@@ -33,7 +35,6 @@ Future<void> setupFirebaseMessaging() async {
   if (settings.authorizationStatus == AuthorizationStatus.authorized) {
     // Ottieni il token FCM
     final fcmToken = await FirebaseMessaging.instance.getToken();
-    debugPrint('[FCM] Token: $fcmToken');
 
     // Invia il token alla Cloud Function tramite una richiesta HTTP
     if (fcmToken != null) {
@@ -66,8 +67,30 @@ Future<void> setupFirebaseMessaging() async {
   }
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  StreamSubscription<User?>? _signIns;
+
+  @override
+  void initState() {
+    super.initState();
+    // Here and not in build(), which runs many times for one sign-in.
+    _signIns = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) setupFirebaseMessaging();
+    });
+  }
+
+  @override
+  void dispose() {
+    _signIns?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,8 +109,6 @@ class MyApp extends StatelessWidget {
             );
           }
           if (snapshot.hasData) {
-            // Se l'utente è loggato, chiama la funzione per gestire le notifiche
-            setupFirebaseMessaging();
             return MainPage(key: ValueKey(snapshot.data!.uid));
           }
           return LoginPage();

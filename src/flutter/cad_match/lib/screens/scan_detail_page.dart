@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import '../scan_result.dart';
 import '../utils.dart';
 import 'statistic_detail.dart';
 
@@ -18,10 +21,30 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
   String _userName = 'Loading...';
   String _stepName = 'Loading...';
 
+  /// Follows the document, so that progress moves while the page is open.
+  late Map<String, dynamic> _scan = widget.scan;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _scanUpdates;
+
   @override
   void initState() {
     super.initState();
     _fetchExtraData();
+    _scanUpdates = FirebaseFirestore.instance
+        .collection('scans')
+        .doc(widget.scan['scanId'] as String)
+        .snapshots()
+        .listen((snapshot) {
+          final data = snapshot.data();
+          if (data != null && mounted) {
+            setState(() => _scan = {...widget.scan, ...data});
+          }
+        }, onError: (Object error) => debugPrint('Scan updates: $error'));
+  }
+
+  @override
+  void dispose() {
+    _scanUpdates?.cancel();
+    super.dispose();
   }
 
   Future<void> _fetchExtraData() async {
@@ -75,25 +98,10 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
         : value.toString();
   }
 
-  void _showSnackBarMessage(
-    BuildContext context,
-    String message, {
-    bool isError = true,
-  }) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message, style: TextStyle(color: AppColors.buttonText)),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final int status = widget.scan['status'] as int? ?? -1;
-    final int progress = widget.scan['progress'] as int? ?? 0;
+    final int status = _scan['status'] as int? ?? -1;
+    final int progress = _scan['progress'] as int? ?? 0;
     final bool canDelete = status == 2 || status == -1;
     final bool canViewStats = status == 2;
 
@@ -110,11 +118,11 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              _v(widget.scan['name']),
+              _v(_scan['name']),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             Text(
-              'ID: ${_v(widget.scan['scanId'])}',
+              'ID: ${_v(_scan['scanId'])}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppColors.buttonTextSemiTransparent,
@@ -201,9 +209,10 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
         children: [
           _buildStepNode(Icons.warning_amber_rounded, true, isError: true),
           const SizedBox(height: 8),
-          const Text(
-            'An error occurred during processing.',
-            style: TextStyle(
+          Text(
+            _scan['error'] as String? ?? 'An error occurred during processing.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
               color: AppColors.error,
               fontWeight: FontWeight.bold,
             ),
@@ -253,7 +262,7 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
   }
 
   Widget _buildInfoDetails() {
-    final timestamp = widget.scan['timestamp'];
+    final timestamp = _scan['timestamp'];
     final formattedTime = (timestamp is Timestamp)
         ? DateFormat('HH:mm:ss').format(timestamp.toDate())
         : '—';
@@ -295,8 +304,12 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
           _buildInfoRow(
             Icons.percent_rounded,
             'Progress',
-            '${_v(widget.scan['progress'])}%',
+            '${_v(_scan['progress'])}%',
           ),
+          if (_scan['stage'] case final String stage when stage.isNotEmpty) ...[
+            const Divider(),
+            _buildInfoRow(Icons.sync_rounded, 'Now', stage),
+          ],
         ],
       ),
     );
@@ -391,71 +404,46 @@ class _ScanDetailPageState extends State<ScanDetailPage> {
       context,
       'Are you sure you want to delete this scan?',
       () async {
-        try {
-          await FirebaseStorage.instance
-              .ref('scans/${widget.scan['scanId']}.ply')
-              .delete();
-          if (context.mounted) {
-            _showSnackBarMessage(
-              context,
-              'Scan successfully deleted',
-              isError: false,
-            );
-            Navigator.of(context).pop();
-          }
-        } catch (e) {
-          debugPrint('Error deleting scan: $e');
-          if (context.mounted) {
-            _showSnackBarMessage(context, 'Failed to delete scan.');
-          }
-        }
+        await FirebaseStorage.instance
+            .ref('scans/${_scan['scanId']}.ply')
+            .delete();
+        if (!context.mounted) return;
+        showMessage(context, 'Scan successfully deleted', isError: false);
+        Navigator.of(context).pop();
       },
     );
   }
 
   Future<void> _handleViewStats(BuildContext context) async {
     try {
-      final docId = _v(widget.scan['scanId']);
+      final docId = _v(_scan['scanId']);
       final docSnapshot = await FirebaseFirestore.instance
           .collection('stats')
           .doc(docId)
           .get();
 
-      if (docSnapshot.exists && docSnapshot.data() != null) {
-        final statsData = docSnapshot.data()!;
-        final statsMap = {
-          'name': widget.scan['name'] as String? ?? 'Unknown',
-          'scanId': widget.scan['scanId'] as String? ?? 'Unknown',
-          'accuracy': (statsData['accuracy'] as num?)?.toDouble() ?? 0.0,
-          'min_deviation':
-              (statsData['min_deviation'] as num?)?.toDouble() ?? 0.0,
-          'max_deviation':
-              (statsData['max_deviation'] as num?)?.toDouble() ?? 0.0,
-          'avg_deviation':
-              (statsData['avg_deviation'] as num?)?.toDouble() ?? 0.0,
-          'std_deviation':
-              (statsData['std_deviation'] as num?)?.toDouble() ?? 0.0,
-          'ppwt': (statsData['ppwt'] as num?)?.toDouble() ?? 0.0,
-        };
+      final data = docSnapshot.data();
+      if (data != null) {
         if (context.mounted) {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (context) => StatisticDetailPage(stats: statsMap),
+              builder: (context) => StatisticDetailPage(
+                name: _v(_scan['name']),
+                scanId: docId,
+                result: ScanResult.fromMap(data),
+              ),
             ),
           );
         }
       } else {
         if (context.mounted) {
-          _showSnackBarMessage(context, 'No statistics available.');
+          showMessage(context, 'No statistics available.');
         }
       }
     } catch (e) {
       debugPrint('Error fetching stats: $e');
       if (context.mounted) {
-        _showSnackBarMessage(
-          context,
-          'An error occurred while fetching statistics.',
-        );
+        showMessage(context, 'An error occurred while fetching statistics.');
       }
     }
   }
