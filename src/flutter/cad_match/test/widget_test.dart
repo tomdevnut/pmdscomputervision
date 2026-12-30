@@ -6,6 +6,7 @@ import 'package:cad_match/screens/lidar_view.dart';
 import 'package:cad_match/screens/statistic_detail.dart';
 import 'package:cad_match/utils.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Written by the backend tests, so it always has the real shape.
@@ -41,6 +42,27 @@ void main() {
     expect(status('tooFast', 3).message, contains('slow'));
     expect(status('scanning', 3).canSave, isTrue);
     expect(const LidarStatus().canSave, isFalse);
+  });
+
+  testWidgets('the clock is readable again after a dark page', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(builder: withDarkStatusBar, home: const Scaffold()),
+    );
+    expect(SystemChrome.latestStyle, SystemUiOverlayStyle.dark);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            Scaffold(appBar: AppBar(backgroundColor: AppColors.primary)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(SystemChrome.latestStyle?.statusBarBrightness, Brightness.dark);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(SystemChrome.latestStyle?.statusBarBrightness, Brightness.light);
   });
 
   testWidgets('result page shows verdict, reasons and units', (tester) async {

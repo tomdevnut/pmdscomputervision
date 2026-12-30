@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'lidar_view.dart';
 import 'send_scan_page.dart';
 import '../utils.dart';
@@ -71,17 +72,20 @@ class _LidarScannerScreenState extends State<LidarScannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          LidarView(
-            key: _lidarKey,
-            onStatus: (status) => setState(() => _status = status),
-          ),
-          _buildHeader(),
-          _buildFooter(),
-        ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            LidarView(
+              key: _lidarKey,
+              onStatus: (status) => setState(() => _status = status),
+            ),
+            _buildHeader(),
+            _buildFooter(),
+          ],
+        ),
       ),
     );
   }

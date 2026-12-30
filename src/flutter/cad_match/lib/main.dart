@@ -94,6 +94,7 @@ class _MyAppState extends State<MyApp> {
       title: 'CADmatch',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.light(),
+      builder: withDarkStatusBar,
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, snapshot) {

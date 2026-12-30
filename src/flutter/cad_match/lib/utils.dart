@@ -1,6 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Dark clock and battery for the light pages, which are most of them.
+///
+/// Without it a page with no app bar keeps the colours of the page shown before.
+/// App bars set their own.
+Widget withDarkStatusBar(BuildContext context, Widget? child) {
+  return AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.dark,
+    child: child ?? const SizedBox.shrink(),
+  );
+}
 
 class AppColors {
   // Colori primari e secondari
