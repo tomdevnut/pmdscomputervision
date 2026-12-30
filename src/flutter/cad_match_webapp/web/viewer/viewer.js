@@ -180,16 +180,28 @@ export class DeviationViewer {
     this.#draw();
   }
 
-  /** Turn the camera to look straight at a point of the model. */
+  /** Turn the camera to a point of the model, from a side where nothing hides it. */
   focus(position) {
     const point = new Vector3(...position);
-    const outwards = point.clone().sub(this.centre);
-    if (outwards.lengthSq() < 1e-6) outwards.set(1, -1, 1);
-    outwards.normalize().add(new Vector3(0, 0, 0.45)).normalize();
+    const outwards = point.clone().sub(this.centre).setZ(0);
+    if (outwards.lengthSq() < 1e-6) outwards.set(1, -1, 0);
+    outwards.normalize();
+    // From above first: that is how a part on a table is seen.
+    const views = [0.7, 0.25, 2.5, -0.7].flatMap((height) =>
+      [1, -1].map((side) => outwards.clone().multiplyScalar(side).setZ(height).normalize()));
+    const direction = views.find((view) => this.#isVisibleFrom(point, view)) ?? views[0];
     this.controls.target.copy(this.centre).lerp(point, 0.6);
-    this.camera.position.copy(this.controls.target).addScaledVector(outwards, this.radius * 3.2);
+    this.camera.position.copy(this.controls.target).addScaledVector(direction, this.radius * 3.2);
     this.controls.update();
     this.#draw();
+  }
+
+  #isVisibleFrom(point, direction) {
+    if (!this.surface) return true;
+    // Start a little away, or the surface that holds the point would hide it.
+    const start = point.clone().addScaledVector(direction, this.radius / 40);
+    this.raycaster.set(start, direction);
+    return this.raycaster.intersectObject(this.surface, false).length === 0;
   }
 
   dispose() {
