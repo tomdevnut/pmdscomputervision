@@ -46,7 +46,7 @@ Add `--scale worker=3` to analyse three scans at the same time. Settings: `GCP_P
 
 ## Trying everything on one computer
 
-The emulators replace Firebase, with a made-up project that cannot reach the real one. They need Java and the Firebase CLI.
+The emulators replace Firebase, with a made-up project that cannot reach the real one. They need Java 25 or newer and the Firebase CLI.
 
 ```bash
 cd src/firebase && firebase emulators:start --project demo-cadmatch

@@ -80,4 +80,4 @@ How the pieces talk to each other, and how to put them online: [docs/deployment.
 make check
 ```
 
-runs the linters and all the tests that need nothing else installed. `make help` lists the other targets: the Firebase tests need Java and the Firebase CLI, the app tests need Flutter.
+runs the linters and all the tests that need nothing else installed. `make help` lists the other targets: the Firebase tests need Java 25 and the Firebase CLI, the app tests need Flutter.
