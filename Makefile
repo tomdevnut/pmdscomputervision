@@ -34,8 +34,10 @@ $(FUNCTIONS_VENV): $(FIREBASE)/functions/requirements.txt $(FIREBASE)/tests/requ
 	@touch $@
 
 # The first variable works around a crash of forked Python processes on macOS; the
-# timeout covers the first import of freshly installed packages.
+# timeout covers the first import of freshly installed packages. The emulator starts every
+# function in a shell and stops only the shell, so the Python inside is stopped here.
 test-firebase: $(FUNCTIONS_VENV) ## Test functions, rules and worker (needs Java 25 and the Firebase CLI)
+	trap 'pkill -f "$$(cd "$(CURDIR)"/$(FUNCTIONS_VENV) && pwd -P)/bin/functions-framework"' EXIT; \
 	cd $(FIREBASE) && OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES no_proxy='*' \
 	FUNCTIONS_DISCOVERY_TIMEOUT=60 \
 	firebase emulators:exec --project demo-cadmatch --only $(EMULATORS) \
