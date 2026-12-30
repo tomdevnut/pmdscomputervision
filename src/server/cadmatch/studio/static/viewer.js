@@ -7,6 +7,7 @@ import {
   MeshStandardMaterial, PerspectiveCamera, Points, PointsMaterial, Raycaster, Scene, Sphere,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, OrbitControls, PLYLoader,
 } from './vendor/three.bundle.js';
+import { warpField } from './warp.js';
 
 // Keep in step with cadmatch/palette.py (a test compares them).
 export const PALETTE = [
@@ -145,20 +146,29 @@ export class DeviationViewer {
     this.#draw();
   }
 
-  /** Push the surface out by `factor` times its measured error, to make a warp visible. */
+  /** Beyond this the largest errors would bend the part out of recognition. */
+  get maxExaggeration() {
+    const errors = this.surface?.geometry.attributes.deviation?.array.filter((error) => !Number.isNaN(error));
+    if (!errors?.length) return 20;
+    const sorted = errors.map(Math.abs).sort();
+    const large = sorted[Math.floor(0.999 * (sorted.length - 1))];
+    return Math.max(2, Math.min(20, Math.round((0.15 * this.radius) / large)));
+  }
+
+  /** Move the surface by `factor` times its measured error, to make a warp visible. */
   setExaggeration(factor) {
     this.exaggeration = factor;
     if (!this.surface) return;
     const { position, normal, deviation } = this.surface.geometry.attributes;
-    for (let i = 0; i < position.count; i++) {
-      const error = deviation ? deviation.getX(i) : NaN;
-      const push = Number.isNaN(error) ? 0 : error * factor;
-      position.setXYZ(
-        i,
-        this.rest[3 * i] + normal.getX(i) * push,
-        this.rest[3 * i + 1] + normal.getY(i) * push,
-        this.rest[3 * i + 2] + normal.getZ(i) * push,
-      );
+    if (factor && !this.warp && deviation) {
+      // Takes a moment on a large model, so only when it is asked for.
+      this.warp = warpField({
+        position: this.rest, normal: normal.array, deviation: deviation.array,
+        index: this.surface.geometry.index.array,
+      });
+    }
+    for (let i = 0; i < this.rest.length; i++) {
+      position.array[i] = this.rest[i] + (this.warp ? this.warp[i] * factor : 0);
     }
     position.needsUpdate = true;
     this.#draw();
@@ -221,7 +231,7 @@ export class DeviationViewer {
       object.geometry.dispose();
       object.material.dispose();
     }
-    this.surface = this.cloud = undefined;
+    this.surface = this.cloud = this.warp = undefined;
     this.setPins([]);
   }
 

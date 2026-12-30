@@ -50,6 +50,6 @@ ios: ## Compile the iPhone app without signing it (needs Xcode)
 	cd $(FLUTTER)/cad_match && flutter build ios --no-codesign
 
 sync: ## Copy the files shared by several apps from their originals
-	cp $(SERVER)/cadmatch/studio/static/viewer.js $(FLUTTER)/cad_match_webapp/web/viewer/
+	cp $(SERVER)/cadmatch/studio/static/viewer.js $(SERVER)/cadmatch/studio/static/warp.js $(FLUTTER)/cad_match_webapp/web/viewer/
 	cp $(SERVER)/cadmatch/studio/static/vendor/three.* $(FLUTTER)/cad_match_webapp/web/viewer/vendor/
 	cp $(FLUTTER)/cad_match/lib/scan_result.dart $(FLUTTER)/cad_match_webapp/lib/

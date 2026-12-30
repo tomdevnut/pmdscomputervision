@@ -47,6 +47,7 @@ def test_shared_files_are_identical():
     web = FLUTTER / "cad_match_webapp/web/viewer"
     pairs = [
         (studio / "viewer.js", web / "viewer.js"),
+        (studio / "warp.js", web / "warp.js"),
         (studio / "vendor/three.bundle.js", web / "vendor/three.bundle.js"),
         (
             FLUTTER / "cad_match/lib/scan_result.dart",

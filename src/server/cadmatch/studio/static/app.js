@@ -241,6 +241,7 @@ function showResult(inspection) {
   viewer.load({ cad: fileUrl(inspection.id, 'cad_heatmap.ply'), scan: fileUrl(inspection.id, 'scan_heatmap.ply') })
     .then(() => {
       if (state.viewer !== viewer) return;
+      stage.querySelector('[name=exaggeration]').max = viewer.maxExaggeration;
       viewer.setPins(summary.defects.slice(0, 12).map((defect, index) => ({
         position: defect.position, label: String(index + 1),
         title: `${signed(defect.peak_mm)} mm`, onClick: () => viewer.focus(defect.position),
@@ -304,7 +305,7 @@ function toolbar(viewer, tolerance, loadPhoto) {
       })),
     el('label', {}, el('span', {}, 'Exaggerate errors: ', exaggerationText),
       el('input', {
-        type: 'range', min: 0, max: 20, step: 1, value: 0,
+        type: 'range', name: 'exaggeration', min: 0, max: 20, step: 1, value: 0,
         oninput: (event) => {
           const factor = Number(event.target.value);
           exaggerationText.textContent = factor ? `${factor}×` : 'off';

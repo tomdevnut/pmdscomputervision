@@ -65,6 +65,7 @@
       try {
         await viewer.load({ cad: cadUrl, scan: scanUrl });
         viewer.setLayer($('layer').value);
+        $('exaggeration').max = viewer.maxExaggeration;
         $('message').hidden = true;
         $('bar').hidden = false;
       } catch (error) {
