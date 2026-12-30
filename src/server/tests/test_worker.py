@@ -125,3 +125,46 @@ def test_a_scan_that_keeps_crashing_is_given_up(db, settings):
     assert Repository(settings).claim_next() is None
     scan = db.document("scans/poison").get().to_dict()
     assert scan["status"] == FAILED and "several times" in scan["error"]
+
+
+ANY_AGE = (timedelta(0), timedelta(days=1))
+
+
+def upload(name: str, **metadata: str) -> None:
+    blob = storage.bucket().blob(name)
+    blob.metadata = metadata
+    blob.upload_from_string(b"ply")
+
+
+def wait_until_registered(db, scan_id: str) -> dict:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if scan := db.document(f"scans/{scan_id}").get().to_dict():
+            return scan
+        time.sleep(0.2)
+    raise AssertionError("the upload trigger did not run")
+
+
+def test_an_upload_lost_by_the_trigger_is_recovered(db, settings):
+    """The recovered document must be the one the Cloud Function would have written."""
+    db.document("steps/lost-step").set({"name": "Bracket", "tolerance_mm": 0.8})
+    repository = Repository(settings)
+    fields = {"user": "u1", "source": "photogrammetry", "units": "m"}
+    for scan_id, step in (("lost", "lost-step"), ("lost-orphan", "no-such-step")):
+        upload(f"scans/{scan_id}.ply", step=step, scan_name="Part 7", **fields)
+        registered = wait_until_registered(db, scan_id)
+        assert repository.recover_uploads(ANY_AGE) == []
+
+        db.document(f"scans/{scan_id}").delete()
+        assert repository.recover_uploads(ANY_AGE) == [scan_id]
+        assert db.document(f"scans/{scan_id}").get().to_dict() == registered
+
+
+def test_recovery_leaves_other_uploads_alone(db, settings):
+    upload("scans/nobody.ply")
+    upload("scans/recent.ply", user="u1")
+    wait_until_registered(db, "recent")
+    db.document("scans/recent").delete()
+    # Too young: its trigger may still be running.
+    assert Repository(settings).recover_uploads() == []
+    assert not db.document("scans/nobody").get().exists

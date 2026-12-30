@@ -11,6 +11,8 @@ iPhone app ──uploads scan──▶ Storage ──trigger──▶ Cloud Func
 
 The worker only makes outgoing connections: no open port, public IP or API key. If it stops halfway, the lease expires and another worker, or the same one after a restart, takes the scan again. After three crashes on the same scan it gives up and marks the scan as failed.
 
+Firebase runs the Cloud Function once per upload and does not retry it. So every five minutes the worker also looks for scans uploaded in the last day that were not registered, and registers them itself.
+
 ## Firebase
 
 ```bash

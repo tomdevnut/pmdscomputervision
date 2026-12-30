@@ -15,6 +15,8 @@ class Settings:
     lease_seconds: int = 180
     # Changes arrive by push; polling only covers a lost connection.
     poll_seconds: int = 60
+    # How often to look for uploads that never became a scan.
+    recovery_seconds: int = 300
     # A file that crashes the process must not come back forever.
     max_attempts: int = 3
     heartbeat_file: Path = Path("/tmp/cadmatch-worker-alive")

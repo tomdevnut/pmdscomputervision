@@ -8,10 +8,11 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from firebase_admin import firestore, storage
+from google.api_core.exceptions import AlreadyExists
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.settings import Settings
@@ -21,6 +22,10 @@ from cadmatch.pipeline import InspectionResult
 logger = logging.getLogger(__name__)
 
 RECEIVED, PROCESSING, DONE, FAILED = 0, 1, 2, -1
+
+# Younger uploads may still be on their way through the upload trigger. Older ones are
+# leftovers: nobody is waiting for them any more.
+RECOVERY_WINDOW = (timedelta(minutes=2), timedelta(days=1))
 
 # Suffixes under comparisons/{scan id}, and the local file each one comes from.
 UPLOADS = {
@@ -52,6 +57,45 @@ class Repository:
         """Call back when a scan arrives. Returns the function that stops watching."""
         query = self._scans.where(filter=FieldFilter("status", "==", RECEIVED))
         return query.on_snapshot(lambda *_: on_change()).unsubscribe
+
+    def recover_uploads(self, window: tuple[timedelta, timedelta] = RECOVERY_WINDOW) -> list[str]:
+        """Register the uploads whose trigger failed: Firebase does not retry it."""
+        youngest, oldest = window
+        now, recovered = datetime.now(UTC), []
+        for blob in self._bucket.list_blobs(prefix="scans/"):
+            path = PurePosixPath(blob.name)
+            if path.parent != PurePosixPath("scans") or not (blob.metadata or {}).get("user"):
+                continue
+            reference = self._scans.document(path.stem)
+            if not youngest <= now - blob.time_created <= oldest or reference.get().exists:
+                continue
+            try:
+                reference.create(self._received_scan(blob))
+            except AlreadyExists:
+                continue
+            recovered.append(path.stem)
+        return recovered
+
+    def _received_scan(self, blob: Any) -> dict[str, Any]:
+        """The document that the process_user_scan function writes; a test compares them."""
+        step_id = blob.metadata.get("step")
+        step = self._db.document(f"steps/{step_id}").get().to_dict() if step_id else None
+        scan = {
+            "user": blob.metadata["user"],
+            "step": step_id,
+            "name": blob.metadata.get("scan_name") or "Untitled scan",
+            "timestamp": blob.time_created,
+            "progress": 0,
+            "status": RECEIVED,
+            "source": blob.metadata.get("source"),
+            "units": blob.metadata.get("units"),
+        }
+        if step is None:
+            scan["status"] = FAILED
+            scan["error"] = "The CAD model of this scan does not exist any more."
+        elif step.get("tolerance_mm") is not None:
+            scan["tolerance_mm"] = step["tolerance_mm"]
+        return scan
 
     def claim_next(self) -> ScanJob | None:
         """Take the oldest scan nobody is working on. Safe with several workers."""

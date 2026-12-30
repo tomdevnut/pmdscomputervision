@@ -43,9 +43,13 @@ def run(
 ) -> None:
     unsubscribe = repository.watch(wake.set)
     logger.info("Worker %s is waiting for scans", settings.worker_name)
+    next_recovery = 0.0
     try:
         while not stop.is_set():
             settings.heartbeat_file.touch()
+            if time.monotonic() >= next_recovery:
+                next_recovery = time.monotonic() + settings.recovery_seconds
+                _recover_uploads(repository)
             # Cleared before looking, so a scan that arrives meanwhile is not missed.
             wake.clear()
             try:
@@ -59,6 +63,15 @@ def run(
                 process(repository, settings, job)
     finally:
         unsubscribe()
+
+
+def _recover_uploads(repository: Repository) -> None:
+    try:
+        for scan_id in repository.recover_uploads():
+            logger.warning("Scan %s: its upload was not registered, recovered it", scan_id)
+    except Exception:
+        # A safety net must not stop the scans that did arrive.
+        logger.exception("Could not look for lost uploads")
 
 
 def process(repository: Repository, settings: Settings, job: ScanJob) -> None:
